@@ -202,68 +202,77 @@ private fun ForumHeaderDetails(
             Spacer(modifier = Modifier.width(24.dp))
             ForumStat(forum.threadCount.getShortNumString(), stringResource(id = R.string.forum_stat_threads))
             // Following swaps today's sign-ins for the viewer's level; both fade where they are
-            AnimatedVisibility(visible = !forum.liked, enter = StatEnter, exit = StatExit) {
+            AnimatedVisibility(visible = !loggedIn || !forum.liked, enter = StatEnter, exit = StatExit) {
                 Row {
                     Spacer(modifier = Modifier.width(24.dp))
                     ForumStat(forum.todaySignCount.getShortNumString(), stringResource(id = R.string.forum_stat_signed_today))
                 }
             }
             Spacer(modifier = Modifier.weight(1f))
-            AnimatedVisibility(visible = forum.liked, enter = StatEnter, exit = StatExit) {
+            AnimatedVisibility(visible = loggedIn && forum.liked, enter = StatEnter, exit = StatExit) {
                 ForumLevel(forum, accent)
             }
         }
-        if (loggedIn) {
-            Spacer(modifier = Modifier.height(SectionGap))
-            val done = forum.liked && forum.signedIn
-            val interaction = remember { MutableInteractionSource() }
-            val background by animateColorAsState(
-                if (done) accent.copy(alpha = if (ExtendedTheme.colors.isNightMode) 0.2f else 0.12f) else accent,
-                Motion.snap(),
-                label = "joinButton",
-            )
-            val content by animateColorAsState(if (done) accent else onPageAccent(), Motion.snap(), label = "joinButtonContent")
-            // Only a slow answer shows the loader, so a quick one goes straight to the result
-            var slow by remember { mutableStateOf(false) }
-            LaunchedEffect(joining) {
-                slow = false
-                if (joining) {
-                    delay(SlowAnswerMillis)
-                    slow = true
-                }
+        Spacer(modifier = Modifier.height(SectionGap))
+        val done = forum.liked && (forum.signedIn || !loggedIn)
+        val interaction = remember { MutableInteractionSource() }
+        val background by animateColorAsState(
+            if (done) accent.copy(alpha = if (ExtendedTheme.colors.isNightMode) 0.2f else 0.12f) else accent,
+            Motion.snap(),
+            label = "joinButton",
+        )
+        val content by animateColorAsState(if (done) accent else onPageAccent(), Motion.snap(), label = "joinButtonContent")
+        // Only a slow answer shows the loader, so a quick one goes straight to the result
+        var slow by remember { mutableStateOf(false) }
+        LaunchedEffect(joining) {
+            slow = false
+            if (joining) {
+                delay(SlowAnswerMillis)
+                slow = true
             }
-            val face = when {
-                joining && slow -> JoinFace.Busy
-                !forum.liked -> JoinFace.Follow
-                done -> JoinFace.Signed(forum.signedDays)
-                else -> JoinFace.SignIn
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(ButtonHeight)
-                    .pressScale(interaction)
-                    .background(background, SmoothCornerShape.Capsule)
-                    .clickable(interactionSource = interaction, indication = PressFeedback.overlay(SmoothCornerShape.Capsule), enabled = !done && !joining) { onEvent(ForumEvent.FollowOrSignIn) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Refocus(targetState = face) { shown ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        when (shown) {
-                            JoinFace.Busy -> WavyLoader(color = content)
-                            is JoinFace.Signed -> {
-                                Icon(
-                                    imageVector = Symbols.Check,
-                                    contentDescription = null,
-                                    tint = content,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                JoinText(pluralStringResource(id = R.plurals.button_signed_in, count = shown.days, shown.days), content)
-                            }
-                            JoinFace.Follow -> JoinText(stringResource(id = R.string.button_follow), content)
-                            JoinFace.SignIn -> JoinText(stringResource(id = R.string.button_sign_in), content)
+        }
+        val face = when {
+            joining && slow -> JoinFace.Busy
+            !forum.liked -> JoinFace.Follow
+            !loggedIn -> JoinFace.Followed
+            done -> JoinFace.Signed(forum.signedDays)
+            else -> JoinFace.SignIn
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(ButtonHeight)
+                .pressScale(interaction)
+                .background(background, SmoothCornerShape.Capsule)
+                .clickable(interactionSource = interaction, indication = PressFeedback.overlay(SmoothCornerShape.Capsule), enabled = !done && !joining) { onEvent(ForumEvent.FollowOrSignIn) },
+            contentAlignment = Alignment.Center,
+        ) {
+            Refocus(targetState = face) { shown ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    when (shown) {
+                        JoinFace.Busy -> WavyLoader(color = content)
+                        JoinFace.Followed -> {
+                            Icon(
+                                imageVector = Symbols.Check,
+                                contentDescription = null,
+                                tint = content,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            JoinText(stringResource(id = R.string.button_followed), content)
                         }
+                        is JoinFace.Signed -> {
+                            Icon(
+                                imageVector = Symbols.Check,
+                                contentDescription = null,
+                                tint = content,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            JoinText(pluralStringResource(id = R.plurals.button_signed_in, count = shown.days, shown.days), content)
+                        }
+                        JoinFace.Follow -> JoinText(stringResource(id = R.string.button_follow), content)
+                        JoinFace.SignIn -> JoinText(stringResource(id = R.string.button_sign_in), content)
                     }
                 }
             }
@@ -279,6 +288,7 @@ private fun JoinText(text: String, color: Color) {
 /** What the follow and sign-in button shows. */
 private sealed interface JoinFace {
     data object Follow : JoinFace
+    data object Followed : JoinFace
     data object SignIn : JoinFace
     data class Signed(val days: Int) : JoinFace
     data object Busy : JoinFace
@@ -396,15 +406,13 @@ internal fun ForumHeaderPlaceholder(
                 }
             }
         }
-        if (loggedIn) {
-            Spacer(modifier = Modifier.height(SectionGap))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(ButtonHeight)
-                    .placeholder(visible = true, shape = SmoothCornerShape.Capsule, highlight = PlaceholderHighlight.fade()),
-            )
-        }
+        Spacer(modifier = Modifier.height(SectionGap))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(ButtonHeight)
+                .placeholder(visible = true, shape = SmoothCornerShape.Capsule, highlight = PlaceholderHighlight.fade()),
+        )
     }
 }
 

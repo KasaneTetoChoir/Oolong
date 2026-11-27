@@ -8,9 +8,12 @@ import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import oolong.client.arch.query.QueryClient
 import oolong.client.data.forum.FollowedForums
 import oolong.client.data.forum.ForumCursor
@@ -30,6 +33,7 @@ import oolong.client.model.ForumTab
 import oolong.client.model.ThreadDetail
 import oolong.client.model.ThreadSummary
 import oolong.client.model.User
+import oolong.client.ui.main.explore.ThreadPeekViewModel
 import oolong.core.network.forum.ForumRemoteDataSource
 import oolong.core.network.forum.LikeForumResponse
 import oolong.core.network.forum.LikeRemoteDataSource
@@ -61,6 +65,8 @@ class GuestRepositoryRoutingTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val guestDb = Room.inMemoryDatabaseBuilder(context, LocalGuestDatabase::class.java)
         .allowMainThreadQueries()
+        .setQueryExecutor { it.run() }
+        .setTransactionExecutor { it.run() }
         .build()
     private val appDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
         .allowMainThreadQueries()
@@ -241,5 +247,50 @@ class GuestRepositoryRoutingTest {
         coVerify(exactly = 1) { threadRemote.addStore(9000L, 45L) }
         coVerify(exactly = 1) { threadRemote.threadStore(0) }
         coVerify(exactly = 1) { threadRemote.removeStore(9000L, null) }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `ThreadPeekViewModel store saves thread title and author locally for guests`() = runBlocking {
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        try {
+            val threadRemote = mockk<ThreadRemoteDataSource>(relaxed = true)
+            val postRemote = mockk<PostRemoteDataSource>(relaxed = true)
+            val threadRepo = ThreadRepository(
+                remote = threadRemote,
+                postRemote = postRemote,
+                emoticons = { _, _ -> },
+                io = Dispatchers.Unconfined,
+                client = QueryClient(CoroutineScope(Dispatchers.Unconfined)),
+                sessionProvider = sessionProvider,
+                localThreads = localThreadStore,
+            )
+            val peekViewModel = ThreadPeekViewModel(
+                repository = threadRepo,
+                messages = mockk(relaxed = true),
+            )
+
+            currentSession = null
+            val summary = ThreadSummary(
+                id = 7777L,
+                forum = ForumSummary(id = 52L, name = "吧名", avatar = "a52"),
+                title = "长按菜单收藏的帖子",
+                author = User(id = 88L, name = "peek_user", nameShow = "列表作者", portrait = "p88"),
+                createTime = 0L,
+                abstract = "摘要",
+                firstPostId = 777701L,
+            )
+
+            peekViewModel.store(summary)
+
+            coVerify(exactly = 0) { threadRemote.addStore(any(), any()) }
+            val saved = localThreadStore.page(0).items.single()
+            assertEquals(7777L, saved.threadId)
+            assertEquals("长按菜单收藏的帖子", saved.title)
+            assertEquals(User(id = 88L, name = "peek_user", nameShow = "列表作者", portrait = "p88"), saved.author)
+            assertEquals(777701L, saved.markPostId)
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 }

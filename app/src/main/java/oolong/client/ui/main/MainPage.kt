@@ -66,6 +66,11 @@ fun MainPage(
     val tabs = LocalMainTabs.current
     val navigationItems = rememberMainTabItems(tabs)
     val selectedIndex = navigationItems.indexOfFirst { it.id == tabs.selected }.coerceAtLeast(0)
+    LaunchedEffect(navigationItems, tabs.selected) {
+        if (navigationItems.none { it.id == tabs.selected }) {
+            tabs.selected = MainTabs.HOME
+        }
+    }
     val pagerState = rememberPagerState(initialPage = selectedIndex) { navigationItems.size }
     LaunchedEffect(selectedIndex, navigationItems.size) {
         if (pagerState.currentPage != selectedIndex) pagerState.scrollToPage(selectedIndex)

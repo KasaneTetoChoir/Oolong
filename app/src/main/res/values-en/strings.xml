@@ -507,6 +507,9 @@
     <string name="user">User</string>
     <string name="title_empty">Nothing here</string>
     <string name="home_empty_login">Sign in to see the forums you follow.\nOr look around Explore first.</string>
+    <string name="home_empty_guest_title">No followed forums yet</string>
+    <string name="home_empty_guest_message">Search and open any forum, then tap Follow to add it here.</string>
+    <string name="button_go_to_search">Search</string>
     <string name="button_login">Sign in</string>
     <string name="button_go_to_explore">Look around</string>
     <string name="title_empty_login">Not signed in</string>

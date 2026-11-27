@@ -801,7 +801,7 @@ fun EmptyScreen(
     TipScreen(
         title = {
             if (!loggedIn) {
-                Text(text = stringResource(id = R.string.title_empty_login))
+                Text(text = stringResource(id = R.string.home_empty_guest_title))
             } else {
                 Text(text = stringResource(id = R.string.title_empty))
             }
@@ -819,7 +819,7 @@ fun EmptyScreen(
         message = {
             if (!loggedIn) {
                 Text(
-                    text = stringResource(id = R.string.home_empty_login),
+                    text = stringResource(id = R.string.home_empty_guest_message),
                     style = MaterialTheme.typography.body1,
                     color = ExtendedTheme.colors.textSecondary,
                     textAlign = TextAlign.Center
@@ -830,12 +830,12 @@ fun EmptyScreen(
             if (!loggedIn) {
                 Button(
                     onClick = {
-                        navigator.navigate(LoginKey)
+                        navigator.navigate(SearchKey())
                     },
                     modifier = Modifier
                         .fillMaxWidth()
                 ) {
-                    Text(text = stringResource(id = R.string.button_login))
+                    Text(text = stringResource(id = R.string.button_go_to_search))
                 }
             }
             if (canOpenExplore) {

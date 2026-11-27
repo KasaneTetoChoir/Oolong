@@ -23,6 +23,7 @@ import oolong.client.arch.Actions
 import oolong.client.arch.MessageController
 import oolong.client.data.thread.ThreadRepository
 import oolong.client.model.DislikeOption
+import oolong.client.model.ThreadDetail
 import oolong.client.model.ThreadSummary
 import oolong.client.model.knownFirstFloor
 import oolong.client.model.threadId
@@ -58,7 +59,14 @@ class ThreadPeekViewModel @Inject constructor(
 
     fun store(thread: ThreadSummary) = actions.launch("store-${thread.id}") {
         // A recommended reply is stored at itself
-        runCatching { repository.addStore(thread.threadId, thread.reply?.postId ?: thread.firstPostId) }
+        runCatching {
+            repository.addStore(
+                threadId = thread.threadId,
+                markPostId = thread.reply?.postId ?: thread.firstPostId,
+                thread = ThreadDetail(summary = thread, storeMarkPostId = null),
+                markFloor = 1,
+            )
+        }
             .onSuccess { messages.show(R.string.message_add_favorite_success, 1) }
             .onFailure { messages.showError(R.string.message_add_favorite_failure, it) }
     }

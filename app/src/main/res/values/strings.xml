@@ -499,6 +499,9 @@
     <string name="user">用户</string>
     <string name="title_empty">暂无内容</string>
     <string name="home_empty_login">登录后查看你关注的吧。\n或者你也可以先去逛逛发现？</string>
+    <string name="home_empty_guest_title">还没有关注的吧</string>
+    <string name="home_empty_guest_message">搜索并进入任意吧，点击「关注」即可添加到首页</string>
+    <string name="button_go_to_search">去搜索</string>
     <string name="button_login">去登录</string>
     <string name="button_go_to_explore">随便看看</string>
     <string name="title_empty_login">未登录</string>

@@ -93,21 +93,25 @@ fun rememberMainTabItems(tabs: MainTabs): ImmutableList<NavigationItem> {
     val accounts = LocalAccountActions.current
     val newAccount = stringResource(id = R.string.title_new_account)
     val switchAccount = stringResource(id = R.string.title_switch_account)
-    return listOf(
+    return listOfNotNull(
         NavigationItem(
             id = MainTabs.HOME,
             icon = { AnimatedImageVector.animatedVectorResource(id = R.drawable.ic_animated_rounded_inventory_2) },
             title = { stringResource(id = R.string.title_main) },
         ),
-        NavigationItem(
-            id = MainTabs.NOTIFICATIONS,
-            icon = { AnimatedImageVector.animatedVectorResource(id = R.drawable.ic_animated_rounded_notifications) },
-            title = { stringResource(id = R.string.title_notifications) },
-            badge = messageCount > 0,
-            // Past two figures the badge would outgrow the icon it sits on
-            badgeText = if (messageCount > 99) "99+" else "$messageCount",
-            onClick = { tabs.messageCount = 0 },
-        ),
+        if (account != null) {
+            NavigationItem(
+                id = MainTabs.NOTIFICATIONS,
+                icon = { AnimatedImageVector.animatedVectorResource(id = R.drawable.ic_animated_rounded_notifications) },
+                title = { stringResource(id = R.string.title_notifications) },
+                badge = messageCount > 0,
+                // Past two figures the badge would outgrow the icon it sits on
+                badgeText = if (messageCount > 99) "99+" else "$messageCount",
+                onClick = { tabs.messageCount = 0 },
+            )
+        } else {
+            null
+        },
         NavigationItem(
             id = MainTabs.USER,
             icon = { AnimatedImageVector.animatedVectorResource(id = R.drawable.ic_animated_rounded_person) },

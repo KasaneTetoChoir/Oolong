@@ -3,8 +3,13 @@ package oolong.client.local
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.runBlocking
+import oolong.client.model.Agree
 import oolong.client.model.ForumSummary
+import oolong.client.model.Post
+import oolong.client.model.PostContent
+import oolong.client.model.TextSpan
 import oolong.client.model.ThreadDetail
 import oolong.client.model.ThreadSummary
 import oolong.client.model.User
@@ -81,5 +86,68 @@ class LocalThreadStoreTest {
         assertNull(store.markPostId(2L))
         val afterRemove = store.page(page = 0, pageSize = 10)
         assertEquals(listOf(3L, 1L), afterRemove.items.map { it.threadId })
+    }
+
+    @Test
+    fun `untitled thread falls back to abstract and firstPost plainText with truncation`() = runBlocking {
+        val withAbstract = ThreadDetail(
+            summary = ThreadSummary(
+                id = 201L,
+                title = "   ",
+                author = User(id = 7L, name = "author", nameShow = "作者", portrait = "p7"),
+                forum = ForumSummary(id = 1L, name = "吧名", avatar = "a"),
+                createTime = 0L,
+                abstract = "第一行\n\n   第二行摘要",
+                firstPostId = 1L,
+            ),
+            storeMarkPostId = null,
+        )
+        store.save(threadId = 201L, thread = withAbstract, markPostId = 1L, markFloor = 1, savedAt = 10L)
+
+        val longText = "甲".repeat(100)
+        val firstPost = Post(
+            id = 2L,
+            floor = 1,
+            title = "",
+            time = 0L,
+            author = User(id = 8L, name = "lz_real", nameShow = "真实楼主", portrait = "p8_real"),
+            content = persistentListOf(PostContent.Text(persistentListOf(TextSpan.Plain("  开头\n$longText  ")))),
+            agree = Agree(0L, false),
+            subPosts = persistentListOf(),
+            subPostCount = 0,
+        )
+        val withMissingAuthorAndTitle = ThreadDetail(
+            summary = ThreadSummary(
+                id = 202L,
+                title = "",
+                author = User(id = 0L, name = "", nameShow = "", portrait = ""),
+                forum = ForumSummary(id = 1L, name = "吧名", avatar = "a"),
+                createTime = 0L,
+                abstract = "",
+                firstPostId = 2L,
+            ),
+            storeMarkPostId = null,
+        )
+        store.save(
+            threadId = 202L,
+            thread = withMissingAuthorAndTitle,
+            markPostId = 2L,
+            markFloor = 1,
+            firstPost = firstPost,
+            savedAt = 20L,
+        )
+
+        val items = store.page(0).items
+        assertEquals(2, items.size)
+
+        val secondSaved = items[0]
+        assertEquals(202L, secondSaved.threadId)
+        assertEquals(LocalThreadStore.MAX_TITLE_LENGTH, secondSaved.title.length)
+        assertEquals("开头 " + "甲".repeat(77), secondSaved.title)
+        assertEquals(User(id = 8L, name = "lz_real", nameShow = "真实楼主", portrait = "p8_real"), secondSaved.author)
+
+        val firstSaved = items[1]
+        assertEquals(201L, firstSaved.threadId)
+        assertEquals("第一行 第二行摘要", firstSaved.title)
     }
 }

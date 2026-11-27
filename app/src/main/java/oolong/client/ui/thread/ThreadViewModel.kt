@@ -401,9 +401,12 @@ class ThreadViewModel @AssistedInject constructor(
 
     /** Stores the thread marked as read up to [post], by default the last one the user saw. */
     fun addStore(post: Post? = findPost(readUpTo.value)) = actions.launch("store") {
-        val thread = meta.value.page?.thread ?: return@launch
-        val mark = post ?: meta.value.page?.firstPost ?: return@launch
-        runCatching { repository.addStore(thread.id, mark.id, thread = thread, markFloor = mark.floor) }
+        val page = meta.value.page ?: return@launch
+        val thread = page.thread
+        val mark = post ?: page.firstPost ?: return@launch
+        runCatching {
+            repository.addStore(thread.id, mark.id, thread = thread, markFloor = mark.floor, firstPost = page.firstPost)
+        }
             .onSuccess {
                 updateThread { it.copy(storeMarkPostId = mark.id) }
                 messages.show(R.string.message_add_favorite_success, mark.floor)
@@ -430,10 +433,13 @@ class ThreadViewModel @AssistedInject constructor(
 
     /** Leaves the thread, moving the store mark to [post] on the way out. */
     fun leaveUpdatingStoreMark(post: Post) {
-        val thread = meta.value.page?.thread ?: return
+        val page = meta.value.page ?: return
+        val thread = page.thread
         // The page closes right away, so the request must not be tied to it
         applicationScope.launch {
-            runCatching { repository.addStore(thread.id, post.id, thread = thread, markFloor = post.floor) }
+            runCatching {
+                repository.addStore(thread.id, post.id, thread = thread, markFloor = post.floor, firstPost = page.firstPost)
+            }
                 .onSuccess { messages.show(R.string.message_update_collect_mark_success) }
                 .onFailure { messages.showError(R.string.message_update_collect_mark_failed, it) }
         }

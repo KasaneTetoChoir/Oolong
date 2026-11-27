@@ -259,9 +259,16 @@ class ThreadRepository @Inject constructor(
         markPostId: Long,
         thread: ThreadDetail? = null,
         markFloor: Int = 0,
+        firstPost: Post? = null,
     ) = withContext(io) {
         if (isGuest) {
-            localThreads!!.save(threadId = threadId, thread = thread, markPostId = markPostId, markFloor = markFloor)
+            localThreads!!.save(
+                threadId = threadId,
+                thread = thread,
+                markPostId = markPostId,
+                markFloor = markFloor,
+                firstPost = firstPost,
+            )
             return@withContext
         }
         remote.addStore(threadId, markPostId)
