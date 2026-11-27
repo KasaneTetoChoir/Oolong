@@ -24,8 +24,6 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.filter
 import oolong.client.R
 import oolong.client.data.account.AccountActions
-import oolong.client.data.settings.SettingKeys
-import oolong.client.data.settings.settingAsState
 import oolong.client.model.Account
 import oolong.client.navigation.LocalNavigator
 import oolong.client.navigation.LoginKey
@@ -64,7 +62,10 @@ class MainTabs(selected: String = HOME, messageCount: Int = 0) {
 
         val Saver: Saver<MainTabs, Any> = listSaver(
             save = { listOf(it.selected, it.messageCount) },
-            restore = { MainTabs(it[0] as String, it[1] as Int) },
+            restore = {
+                val restored = (it[0] as String).takeIf { id -> id != EXPLORE } ?: HOME
+                MainTabs(restored, it[1] as Int)
+            },
         )
     }
 }
@@ -81,11 +82,10 @@ fun OnTabReselected(id: String, onReselected: () -> Unit) {
     }
 }
 
-/** The main tabs as the navigation shows them; explore only while it is not hidden. */
+/** The main tabs as the navigation shows them. */
 @OptIn(ExperimentalAnimationGraphicsApi::class)
 @Composable
 fun rememberMainTabItems(tabs: MainTabs): ImmutableList<NavigationItem> {
-    val hideExplore by settingAsState(SettingKeys.HideExplore)
     val messageCount = tabs.messageCount
     val navigator = LocalNavigator.current
     val account = LocalAccount.current
@@ -93,17 +93,11 @@ fun rememberMainTabItems(tabs: MainTabs): ImmutableList<NavigationItem> {
     val accounts = LocalAccountActions.current
     val newAccount = stringResource(id = R.string.title_new_account)
     val switchAccount = stringResource(id = R.string.title_switch_account)
-    return listOfNotNull(
+    return listOf(
         NavigationItem(
             id = MainTabs.HOME,
             icon = { AnimatedImageVector.animatedVectorResource(id = R.drawable.ic_animated_rounded_inventory_2) },
             title = { stringResource(id = R.string.title_main) },
-        ),
-        if (hideExplore) null
-        else NavigationItem(
-            id = MainTabs.EXPLORE,
-            icon = { AnimatedImageVector.animatedVectorResource(id = R.drawable.ic_animated_toy_fans) },
-            title = { stringResource(id = R.string.title_explore) },
         ),
         NavigationItem(
             id = MainTabs.NOTIFICATIONS,

@@ -1,7 +1,6 @@
 package oolong.client.ui.settings.habit
 
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.res.stringResource
 import oolong.client.R
 import oolong.client.data.settings.SettingKeys
 import oolong.client.data.thread.SubPostSort
@@ -17,8 +16,6 @@ val HabitSettings = settingsPage(R.string.title_settings_read_habit, HabitSettin
     group(R.string.settings_group_home) {
         switch(SettingKeys.ListSingle, R.string.settings_forum_single)
         switch(SettingKeys.HomePageShowHistoryForum, R.string.settings_home_page_show_history_forum)
-        switch(SettingKeys.HideExplore, R.string.title_hide_explore)
-        switch(SettingKeys.FeedAutoRefresh, R.string.title_feed_auto_refresh, summary = { stringResource(id = R.string.summary_feed_auto_refresh) })
     }
     group(R.string.settings_group_forum) {
         choice(SettingKeys.DefaultSortType, R.string.title_settings_default_sort_type,
