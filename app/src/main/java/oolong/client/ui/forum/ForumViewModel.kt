@@ -179,7 +179,11 @@ class ForumViewModel @AssistedInject constructor(
     /** Follows the forum, or when it is followed signs in to it. */
     fun followOrSignIn() {
         val forum = forum.value ?: return
-        if (!forum.liked) like(forum) else if (!forum.signedIn) signIn(forum)
+        if (!forum.liked) {
+            like(forum)
+        } else if (!forum.signedIn && sessionProvider.currentSession() != null) {
+            signIn(forum)
+        }
     }
 
     private fun like(forum: ForumDetail) = actions.launch("like") {

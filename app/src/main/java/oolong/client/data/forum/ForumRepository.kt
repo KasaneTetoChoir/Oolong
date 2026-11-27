@@ -9,6 +9,7 @@ import oolong.client.data.thread.EmoticonRegistry
 import oolong.client.data.thread.toPostContent
 import oolong.client.data.thread.toThreadSummary
 import oolong.client.diagnostics.RecentResponses
+import oolong.client.local.LocalForumStore
 import oolong.client.model.ForumDetail
 import oolong.client.model.ForumIntro
 import oolong.client.model.ForumRuleAuthor
@@ -21,6 +22,7 @@ import oolong.client.model.ThreadSummary
 import oolong.client.model.plainText
 import oolong.core.network.forum.ForumRemoteDataSource
 import oolong.core.network.forum.LikeRemoteDataSource
+import oolong.core.network.identity.SessionProvider
 import oolong.core.network.protos.ThreadInfo
 import oolong.core.network.protos.User
 import oolong.core.network.protos.forumRuleDetail.ForumRuleDetailResponseData
@@ -70,7 +72,11 @@ class ForumRepository @Inject constructor(
     @IoDispatcher private val io: CoroutineDispatcher,
     private val emoticons: EmoticonRegistry,
     private val recent: RecentResponses = RecentResponses.None,
+    private val sessionProvider: SessionProvider? = null,
+    private val localForums: LocalForumStore? = null,
 ) {
+    private val isGuest: Boolean
+        get() = sessionProvider != null && sessionProvider.currentSession() == null && localForums != null
     suspend fun forumRuleDetail(forumId: Long): ForumRuleDetail = withContext(io) {
         remote.forumRuleDetail(forumId).toForumRuleDetail(emoticons)
     }
@@ -119,9 +125,16 @@ class ForumRepository @Inject constructor(
                     pageHasMore -> ForumCursor.FrsPage(cursor.page + 1)
                     else -> null
                 }
+                val loadedForum = data.toForumDetail()?.let { detail ->
+                    if (isGuest && !detail.liked && localForums!!.isFollowed(detail.id, detail.name)) {
+                        detail.copy(liked = true)
+                    } else {
+                        detail
+                    }
+                }
                 ForumThreadsPage(
                     threads = Page(filter(data.thread_list, data.user_list), next),
-                    forum = data.toForumDetail(),
+                    forum = loadedForum,
                     tbs = data.anti?.tbs?.takeIf { it.isNotEmpty() },
                 )
             }
@@ -154,6 +167,10 @@ class ForumRepository @Inject constructor(
     }
 
     suspend fun like(forum: ForumDetail, tbs: String?): ForumDetail = withContext(io) {
+        if (isGuest) {
+            localForums!!.follow(forum.id, forum.name, forum.avatar)
+            return@withContext forum.copy(liked = true)
+        }
         val info = likeRemote.like(forum.id, forum.name, forum.hasHead, tbs).info
         followed.changed()
         forum.copy(
@@ -168,11 +185,19 @@ class ForumRepository @Inject constructor(
 
     /** Follows the forum [name], known by [id], as from a list that has no more of it. */
     suspend fun like(id: Long, name: String) = withContext(io) {
+        if (isGuest) {
+            localForums!!.follow(id, name, avatar = "")
+            return@withContext
+        }
         likeRemote.like(id, name, hasHead = false)
         followed.changed()
     }
 
     suspend fun unlike(forum: ForumDetail, tbs: String?): ForumDetail = withContext(io) {
+        if (isGuest) {
+            localForums!!.unfollow(forum.id)
+            return@withContext forum.copy(liked = false)
+        }
         likeRemote.unfavolike(forum.id, forum.name, tbs)
         followed.changed()
         forum.copy(liked = false)

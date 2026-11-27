@@ -69,7 +69,6 @@ import oolong.client.ui.designsystem.states.StateScreen
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.designsystem.theme.Symbols
 import oolong.client.ui.thread.ThreadPageFrom
-import oolong.client.ui.thread.ThreadPageFromStoreExtra
 import oolong.client.ui.thread.ThreadSortType
 import oolong.client.util.StringUtil
 import oolong.client.util.StringUtil.getUsernameAnnotatedString
@@ -105,10 +104,7 @@ fun ThreadStorePage(
                     seeLz = Settings.of(context)[SettingKeys.CollectThreadSeeLz],
                     sortType = if (Settings.of(context)[SettingKeys.CollectThreadDescSort]) ThreadSortType.SORT_TYPE_DESC else ThreadSortType.SORT_TYPE_DEFAULT,
                     from = ThreadPageFrom.FROM_STORE,
-                    extra = ThreadPageFromStoreExtra(
-                        maxPid = thread.maxPostId,
-                        maxFloor = thread.latestFloor
-                    )
+                    extra = null,
                 )
             )
         },

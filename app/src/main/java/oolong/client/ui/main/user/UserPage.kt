@@ -538,17 +538,15 @@ fun UserScreen(
                                 .height(IntrinsicSize.Min)
                                 .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                         ) {
-                            if (shown != null) {
-                                EntryBlock(
-                                    icon = ImageVector.vectorResource(id = R.drawable.ic_me_collect),
-                                    text = stringResource(id = R.string.title_my_collect),
-                                    detail = storedWithReplies.takeIf { it > 0 }?.let {
-                                        pluralStringResource(id = R.plurals.stored_with_replies, count = it, it)
-                                    },
-                                    onClick = { navigator.navigate(ThreadStoreKey) },
-                                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                                )
-                            }
+                            EntryBlock(
+                                icon = ImageVector.vectorResource(id = R.drawable.ic_me_collect),
+                                text = stringResource(id = R.string.title_my_collect),
+                                detail = storedWithReplies.takeIf { it > 0 }?.let {
+                                    pluralStringResource(id = R.plurals.stored_with_replies, count = it, it)
+                                },
+                                onClick = { navigator.navigate(ThreadStoreKey) },
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                            )
                             EntryBlock(
                                 icon = ImageVector.vectorResource(id = R.drawable.ic_me_history),
                                 text = stringResource(id = R.string.title_history),

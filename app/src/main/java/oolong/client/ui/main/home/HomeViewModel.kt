@@ -72,7 +72,6 @@ class HomeViewModel @Inject constructor(
     private val followed: Flow<Pair<String, QueryState<List<FollowedForum>>>?> = account.flatMapLatest { uid ->
         when {
             uid == null -> flowOf(null)
-            uid.isEmpty() -> flowOf(uid to QueryState(data = emptyList()))
             else -> repository.followedForums(uid).map { uid to it }
         }
     }
@@ -134,6 +133,9 @@ class HomeViewModel @Inject constructor(
     fun unfollow(forum: FollowedForum) = actions.launch("unfollow-${forum.id}") {
         unfollowed.update { it + forum.id }
         runCatching { repository.unfollow(forum) }
+            .onSuccess {
+                if (account.value.isNullOrEmpty()) unfollowed.update { ids -> ids - forum.id }
+            }
             .onFailure {
                 unfollowed.update { ids -> ids - forum.id }
                 messages.showError(R.string.toast_unlike_failed, it)

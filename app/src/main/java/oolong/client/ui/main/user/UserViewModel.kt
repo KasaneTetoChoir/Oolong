@@ -65,9 +65,6 @@ class UserViewModel @Inject constructor(
         runCatching { repository.profile(uid) }
             .onSuccess(cache::store)
             .onFailure { messages.showError(R.string.toast_server_message, it) }
-        // A count is only a hint: it is left as it was if the stored threads can't be read
-        runCatching { threadStore.page(0).items.count { it.newPostCount > 0 } }
-            .onSuccess { count -> loaded.update { it.copy(storedWithReplies = count) } }
         loaded.update { it.copy(isLoading = false) }
     }
 }

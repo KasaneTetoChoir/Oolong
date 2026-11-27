@@ -8,6 +8,7 @@ import kotlinx.coroutines.withContext
 import oolong.client.arch.IoDispatcher
 import oolong.client.arch.Page
 import oolong.client.arch.query.QueryClient
+import oolong.client.local.LocalThreadStore
 import oolong.client.model.Agree
 import oolong.client.model.BawuType
 import oolong.client.model.ForumSummary
@@ -17,6 +18,7 @@ import oolong.client.model.ThreadDetail
 import oolong.client.model.User
 import oolong.client.model.Viewer
 import oolong.core.network.TiebaUnknownException
+import oolong.core.network.identity.SessionProvider
 import oolong.core.network.post.PostRemoteDataSource
 import oolong.core.network.protos.PbContent
 import oolong.core.network.protos.VideoInfo
@@ -160,7 +162,11 @@ class ThreadRepository @Inject constructor(
     @IoDispatcher private val io: CoroutineDispatcher,
     client: QueryClient,
     private val subPostSort: SubPostSortStore? = null,
+    private val sessionProvider: SessionProvider? = null,
+    private val localThreads: LocalThreadStore? = null,
 ) {
+    private val isGuest: Boolean
+        get() = sessionProvider != null && sessionProvider.currentSession() == null && localThreads != null
     /**
      * The posts of threads as the thread page shows them, kept a little: a thread peeked at and
      * then opened, or opened again soon, shows what was loaded of it at once.
@@ -180,7 +186,7 @@ class ThreadRepository @Inject constructor(
     fun changed(threadId: Long) = posts.invalidate { it.threadId == threadId }
 
     suspend fun page(query: ThreadQuery, cursor: ThreadCursor): ThreadPage =
-        fetch(query, cursor).toThreadPage(query.sort, emoticons)
+        fetch(query, cursor).toThreadPage(query.sort, emoticons).withLocalStoreMark()
 
     /** A page for the list of [query]; see [ThreadLoad] for when it has no [ThreadLoad.page]. */
     suspend fun load(query: ThreadQuery, cursor: ThreadCursor): ThreadLoad {
@@ -188,8 +194,14 @@ class ThreadRepository @Inject constructor(
         if (cursor is ThreadCursor.After && data.thread == null && data.post_list.isEmpty()) {
             return ThreadLoad(page = null, posts = Page(emptyList()))
         }
-        val page = data.toThreadPage(query.sort, emoticons)
+        val page = data.toThreadPage(query.sort, emoticons).withLocalStoreMark()
         return ThreadLoad(page, page.posts)
+    }
+
+    private suspend fun ThreadPage.withLocalStoreMark(): ThreadPage {
+        if (!isGuest) return this
+        val mark = withContext(io) { localThreads!!.markPostId(thread.id) }
+        return copy(thread = thread.copy(storeMarkPostId = mark))
     }
 
     private suspend fun fetch(query: ThreadQuery, cursor: ThreadCursor): PbPageResponseData = withContext(io) {
@@ -242,11 +254,24 @@ class ThreadRepository @Inject constructor(
         postRemote.addPollPost(thread.id, thread.forum.id, optionIds.toList())
     }
 
-    suspend fun addStore(threadId: Long, markPostId: Long) = withContext(io) {
+    suspend fun addStore(
+        threadId: Long,
+        markPostId: Long,
+        thread: ThreadDetail? = null,
+        markFloor: Int = 0,
+    ) = withContext(io) {
+        if (isGuest) {
+            localThreads!!.save(threadId = threadId, thread = thread, markPostId = markPostId, markFloor = markFloor)
+            return@withContext
+        }
         remote.addStore(threadId, markPostId)
     }
 
     suspend fun removeStore(threadId: Long, forumId: Long, tbs: String?) = withContext(io) {
+        if (isGuest) {
+            localThreads!!.remove(threadId)
+            return@withContext
+        }
         remote.removeStore(threadId, forumId, tbs)
     }
 

@@ -296,44 +296,46 @@ private fun ForumItemContent(
             fontWeight = FontWeight.Bold,
             maxLines = 1,
         )
-        Spacer(modifier = Modifier.width(8.dp))
-        Box(
-            modifier = Modifier
-                .width(54.dp)
-                .background(
-                    color = ExtendedTheme.colors.chip,
-                    shape = Corners.xs
-                )
-                .padding(vertical = 4.dp)
-                .align(CenterVertically)
-        ) {
-            Row(
-                modifier = Modifier.align(Center),
+        if (item.level > 0 || item.signedIn) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .width(54.dp)
+                    .background(
+                        color = ExtendedTheme.colors.chip,
+                        shape = Corners.xs
+                    )
+                    .padding(vertical = 4.dp)
+                    .align(CenterVertically)
             ) {
-                Text(
-                    text = "Lv.${item.level}",
-                    color = ExtendedTheme.colors.onChip,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.align(CenterVertically)
-                )
-                // Signed in, the mark opens beside the level
-                AnimatedVisibility(
-                    visible = item.signedIn,
-                    modifier = Modifier.align(CenterVertically),
-                    enter = fadeIn(Motion.fadeIn()) + expandHorizontally(Motion.settle()),
-                    exit = fadeOut(Motion.fadeOut()) + shrinkHorizontally(Motion.dismiss()),
+                Row(
+                    modifier = Modifier.align(Center),
                 ) {
-                    Row {
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Icon(
-                            imageVector = Symbols.Check,
-                            contentDescription = stringResource(id = R.string.tip_signed),
-                            modifier = Modifier
-                                .size(12.dp)
-                                .align(CenterVertically),
-                            tint = ExtendedTheme.colors.onChip
-                        )
+                    Text(
+                        text = "Lv.${item.level}",
+                        color = ExtendedTheme.colors.onChip,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.align(CenterVertically)
+                    )
+                    // Signed in, the mark opens beside the level
+                    AnimatedVisibility(
+                        visible = item.signedIn,
+                        modifier = Modifier.align(CenterVertically),
+                        enter = fadeIn(Motion.fadeIn()) + expandHorizontally(Motion.settle()),
+                        exit = fadeOut(Motion.fadeOut()) + shrinkHorizontally(Motion.dismiss()),
+                    ) {
+                        Row {
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Symbols.Check,
+                                contentDescription = stringResource(id = R.string.tip_signed),
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .align(CenterVertically),
+                                tint = ExtendedTheme.colors.onChip
+                            )
+                        }
                     }
                 }
             }
@@ -364,29 +366,31 @@ private fun CompactForumItemContent(item: FollowedForum) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Spacer(modifier = Modifier.width(6.dp))
-        Row(
-            modifier = Modifier
-                .width(CompactLevelWidth)
-                .height(18.dp)
-                .background(color = ExtendedTheme.colors.chip, shape = SmoothCornerShape.Capsule),
-            verticalAlignment = CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Text(
-                text = "${item.level}",
-                color = ExtendedTheme.colors.onChip,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            if (item.signedIn) {
-                Spacer(modifier = Modifier.width(2.dp))
-                Icon(
-                    imageVector = Symbols.Check,
-                    contentDescription = stringResource(id = R.string.tip_signed),
-                    modifier = Modifier.size(11.dp),
-                    tint = ExtendedTheme.colors.onChip
+        if (item.level > 0 || item.signedIn) {
+            Spacer(modifier = Modifier.width(6.dp))
+            Row(
+                modifier = Modifier
+                    .width(CompactLevelWidth)
+                    .height(18.dp)
+                    .background(color = ExtendedTheme.colors.chip, shape = SmoothCornerShape.Capsule),
+                verticalAlignment = CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    text = "${item.level}",
+                    color = ExtendedTheme.colors.onChip,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
                 )
+                if (item.signedIn) {
+                    Spacer(modifier = Modifier.width(2.dp))
+                    Icon(
+                        imageVector = Symbols.Check,
+                        contentDescription = stringResource(id = R.string.tip_signed),
+                        modifier = Modifier.size(11.dp),
+                        tint = ExtendedTheme.colors.onChip
+                    )
+                }
             }
         }
     }
@@ -563,11 +567,13 @@ fun HomeScreen(
             GlassTopBar(
                 title = { GlassTopBarTitle(text = stringResource(id = R.string.title_main)) },
                 actions = {
-                    SignButton(
-                        signing = state.signing,
-                        onClick = { onEvent(HomeEvent.OneKeySign) },
-                        onDoneShown = { onEvent(HomeEvent.SignDoneShown) },
-                    )
+                    if (state.loggedIn) {
+                        SignButton(
+                            signing = state.signing,
+                            onClick = { onEvent(HomeEvent.OneKeySign) },
+                            onDoneShown = { onEvent(HomeEvent.SignDoneShown) },
+                        )
+                    }
                     // Shows the layout in use, and turns into the other as it switches
                     ProvideContentColor(color = ExtendedTheme.colors.topBarContent) {
                         IconButton(onClick = onToggleListSingle) {
