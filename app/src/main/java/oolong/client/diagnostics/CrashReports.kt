@@ -36,31 +36,10 @@ object CrashReports {
         entry.id in preferences(context).getStringSet(Sent, emptySet()).orEmpty()
 
     /** Sends [entry] now, or keeps it to be tried again at the next start; true once it is sent. Blocking. */
-    fun send(context: Context, entry: CrashLogs.Entry): Boolean {
-        if (isSent(context, entry)) return true
-        val report = CrashLogs.read(context, entry.id)?.let { parse(it, entry.kind) } ?: return false
-        val sent = post(report.put("install", installId(context)))
-        preferences(context).edit {
-            val waiting = preferences(context).getStringSet(Waiting, emptySet()).orEmpty()
-            if (sent) {
-                putStringSet(Waiting, waiting - entry.id)
-                putStringSet(Sent, preferences(context).getStringSet(Sent, emptySet()).orEmpty() + entry.id)
-            } else {
-                putStringSet(Waiting, waiting + entry.id)
-            }
-        }
-        return sent
-    }
+    fun send(context: Context, entry: CrashLogs.Entry): Boolean = false
 
     /** Tries again the records whose sending failed, dropping those older than a week. Blocking. */
-    fun sendWaiting(context: Context) {
-        val waiting = preferences(context).getStringSet(Waiting, emptySet()).orEmpty()
-        if (waiting.isEmpty()) return
-        val since = System.currentTimeMillis() - Week
-        val entries = CrashLogs.list(context).filter { it.id in waiting }
-        preferences(context).edit { putStringSet(Waiting, entries.filter { it.time >= since }.map { it.id }.toSet()) }
-        entries.filter { it.time >= since }.forEach { send(context, it) }
-    }
+    fun sendWaiting(context: Context) = Unit
 
     /**
      * What the Worker takes from a kept [record] of [kind], or null when it isn't from a release
@@ -112,21 +91,7 @@ object CrashReports {
         return lines.subList(start, end).joinToString("\n")
     }
 
-    internal fun post(report: JSONObject): Boolean = runCatching {
-        val connection = URL("$UpdateHost/crash").openConnection() as HttpURLConnection
-        try {
-            connection.requestMethod = "POST"
-            connection.connectTimeout = Timeout
-            connection.readTimeout = Timeout
-            connection.doOutput = true
-            connection.setRequestProperty("Content-Type", "application/json")
-            connection.outputStream.use { it.write(report.toString().toByteArray()) }
-            // Turned away for good: too many from this install today, or not taken; trying again won't help
-            connection.responseCode in 200..299 || connection.responseCode in 400..499
-        } finally {
-            connection.disconnect()
-        }
-    }.getOrDefault(false)
+    internal fun post(report: JSONObject): Boolean = false
 
     internal fun installId(context: Context): String {
         val preferences = preferences(context)

@@ -143,9 +143,14 @@ fun UpdatePage(
                     modifier = Modifier.animateContentSize(Motion.settle(IntSize.VisibilityThreshold)),
                 ) { shown ->
                     if (shown != null) {
+                        val details = if (shown.size > 0L) {
+                            "${Formatter.formatShortFileSize(context, shown.size)} · ${shown.publishedAt}"
+                        } else {
+                            shown.publishedAt.ifBlank { null }
+                        }
                         Notes(
                             version = shown.versionName,
-                            details = "${Formatter.formatShortFileSize(context, shown.size)} · ${shown.publishedAt}",
+                            details = details,
                             groups = shown.notesFor(locale),
                         )
                     } else if (state.installedNotes.isNotEmpty()) {
@@ -158,7 +163,7 @@ fun UpdatePage(
                         Text(text = stringResource(id = R.string.update_skip), style = TextStyles.caption)
                     }
                 }
-                Settings(state, onAutoCheck = viewModel::setAutoCheck, onChannel = viewModel::setChannel)
+                Settings(state, onAutoCheck = viewModel::setAutoCheck)
             }
             LensOverlay(lens = lens, page = page, markSize = MarkSize)
         }
@@ -251,7 +256,7 @@ private fun Notes(version: String, groups: Map<String, List<String>>, details: S
 }
 
 @Composable
-private fun Settings(state: UpdateState, onAutoCheck: (Boolean) -> Unit, onChannel: (UpdateChannel) -> Unit) {
+private fun Settings(state: UpdateState, onAutoCheck: (Boolean) -> Unit) {
     val colors = ExtendedTheme.colors
     Text(
         text = stringResource(id = R.string.update_settings),
@@ -281,30 +286,6 @@ private fun Settings(state: UpdateState, onAutoCheck: (Boolean) -> Unit, onChann
         ) {
             Text(text = stringResource(id = R.string.update_auto_check), style = TextStyles.bodyCompact.copy(color = colors.text), modifier = Modifier.weight(1f))
             Switch(checked = state.autoCheck, onCheckedChange = onAutoCheck, modifier = Modifier.clearAndSetSemantics {})
-        }
-        // Chosen in a menu growing out of the value, as settings' choices are
-        val menu = rememberMenuTriggerState()
-        val channels = UpdateChannel.entries.map { it to stringResource(id = it.label) }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .clickMenu(items = { choiceMenuItems(channels, state.channel, onChannel) }, indication = PressFeedback.Overlay, state = menu)
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(text = stringResource(id = R.string.update_channel), style = TextStyles.bodyCompact.copy(color = colors.text), modifier = Modifier.weight(1f))
-            ProvideTextStyle(TextStyles.bodyCompact.copy(color = colors.textSecondary)) {
-                PrefsChoiceValue(text = stringResource(id = state.channel.label), modifier = Modifier.menuAnchor(menu))
-            }
-        }
-        // Android can't go back to an older version, so stable has nothing for a pre-release until it passes it
-        if (state.channel == UpdateChannel.Stable && InstalledIsPreRelease) {
-            Text(
-                text = stringResource(id = R.string.update_channel_stable_note),
-                style = TextStyles.caption.copy(color = colors.textSecondary),
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
-            )
         }
     }
 }

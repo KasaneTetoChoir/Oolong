@@ -63,16 +63,33 @@ if (!isSelfBuild && !sha.isNullOrEmpty()) {
     applicationVersionName += "+${sha.substring(0, 7)}"
 }
 
+val gitCommitCount: Int? = runCatching {
+    providers.exec {
+        commandLine("git", "rev-list", "--count", "HEAD")
+        workingDir = rootProject.projectDir
+        isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim().toIntOrNull()
+}.getOrNull()
+
+val resolvedVersionCode: Int =
+    providers.environmentVariable("VERSION_CODE").orNull?.toIntOrNull()
+        ?: gitCommitCount?.let { 10000 + it }
+        ?: applicationVersionCode
+
+val resolvedVersionName: String =
+    providers.environmentVariable("FINAL_VERSION_NAME").orNull?.takeIf { it.isNotBlank() }
+        ?: applicationVersionName
+
 android {
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }
     defaultConfig {
-        applicationId = "oolong.client"
+        applicationId = "oolong.client.dehydrated"
         minSdk = 24
         targetSdk = 37
-        versionCode = applicationVersionCode
-        versionName = applicationVersionName
+        versionCode = resolvedVersionCode
+        versionName = resolvedVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
@@ -181,7 +198,7 @@ androidComponents {
         }
         variant.outputs.forEach { output ->
             (output as VariantOutputImpl).outputFileName.set(
-                "${variant.buildType}-$applicationVersionName($applicationVersionCode).apk"
+                "${variant.buildType}-$resolvedVersionName($resolvedVersionCode).apk"
             )
         }
     }

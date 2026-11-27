@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Oolong</string>
+    <string name="app_name">Oolong Dehydrated</string>
     <string name="title_notifications">Inbox</string>
     <string name="title_explore">Explore</string>
     <string name="title_user">Me</string>

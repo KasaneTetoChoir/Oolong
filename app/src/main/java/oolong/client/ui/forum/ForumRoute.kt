@@ -104,7 +104,9 @@ private suspend fun sendToDesktop(context: Context, forum: ForumDetail, showMess
         "forum_${forum.id}",
         forum.avatar,
         context.getString(R.string.title_forum, forum.name),
-        Intent(Intent.ACTION_VIEW).setData("oolong://forum/${forum.name}".toUri()),
+        Intent(Intent.ACTION_VIEW)
+            .setData("oolong://forum/${forum.name}".toUri())
+            .setPackage(context.packageName),
         onSuccess = { succeeded = true },
         onFailure = { failure = it },
     )

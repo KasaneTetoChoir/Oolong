@@ -8,9 +8,9 @@
         android:shortcutLongLabel="@string/shortcut_oksign"
         android:shortcutShortLabel="@string/shortcut_oksign">
         <intent
-            android:action="oolong.client.action.OKSIGN"
+            android:action="oolong.client.dehydrated.action.OKSIGN"
             android:targetClass="oolong.client.background.sign.OKSignActivity"
-            android:targetPackage="oolong.client" />
+            android:targetPackage="oolong.client.dehydrated" />
     </shortcut>
     <shortcut
         android:icon="@mipmap/ic_shortcut_my_collect"
@@ -20,7 +20,7 @@
         <intent
             android:action="android.intent.action.VIEW"
             android:data="oolong://favorite"
-            android:targetPackage="oolong.client" />
+            android:targetPackage="oolong.client.dehydrated" />
     </shortcut>
     <shortcut
         android:icon="@mipmap/ic_shortcut_search"
@@ -30,7 +30,7 @@
         <intent
             android:action="android.intent.action.VIEW"
             android:data="oolong://search"
-            android:targetPackage="oolong.client" />
+            android:targetPackage="oolong.client.dehydrated" />
     </shortcut>
     <shortcut
         android:icon="@mipmap/ic_shortcut_my_message"
@@ -40,6 +40,6 @@
         <intent
             android:action="android.intent.action.VIEW"
             android:data="oolong://notifications/0"
-            android:targetPackage="oolong.client" />
+            android:targetPackage="oolong.client.dehydrated" />
     </shortcut>
 </shortcuts>

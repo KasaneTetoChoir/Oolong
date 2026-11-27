@@ -56,13 +56,10 @@ object UsageStats {
     )
 
     /** Sends today's heartbeat in the background, for right after the person agreed. */
-    fun sendSoon(context: Context) {
-        val app = context.applicationContext
-        scope.launch { sendIfDue(app) }
-    }
+    fun sendSoon(context: Context) = Unit
 
     /** Sends today's heartbeat if one is due and the person agreed. Blocking. */
-    suspend fun sendIfDue(context: Context) = sending.withLock { send(context) }
+    suspend fun sendIfDue(context: Context) = Unit
 
     private suspend fun send(context: Context) {
         if (BuildConfig.BUILD_TYPE != "release" || !Settings.of(context)[SettingKeys.UsageStats]) return
@@ -172,22 +169,7 @@ object UsageStats {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).firstInstallTime }.getOrDefault(0L)
 
     /** Sends [beat]; the share of devices that should send, or null when it didn't go. */
-    private fun post(beat: JSONObject): Float? = runCatching {
-        val connection = URL("$UpdateHost/stats").openConnection() as HttpURLConnection
-        try {
-            connection.requestMethod = "POST"
-            connection.connectTimeout = Timeout
-            connection.readTimeout = Timeout
-            connection.doOutput = true
-            connection.setRequestProperty("Content-Type", "application/json")
-            connection.outputStream.use { it.write(beat.toString().toByteArray()) }
-            if (connection.responseCode !in 200..299) return@runCatching null
-            val reply = connection.inputStream.bufferedReader().use { it.readText() }
-            JSONObject(reply).optDouble("rate", 1.0).toFloat().coerceIn(0.01f, 1f)
-        } finally {
-            connection.disconnect()
-        }
-    }.getOrNull()
+    private fun post(beat: JSONObject): Float? = null
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 

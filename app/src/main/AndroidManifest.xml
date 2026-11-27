@@ -517,7 +517,7 @@
             android:excludeFromRecents="true"
             android:exported="true">
             <intent-filter>
-                <action android:name="oolong.client.action.OKSIGN" />
+                <action android:name="${applicationId}.action.OKSIGN" />
             </intent-filter>
         </activity>
 

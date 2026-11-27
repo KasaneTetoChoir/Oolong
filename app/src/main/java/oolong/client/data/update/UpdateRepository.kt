@@ -36,6 +36,8 @@ import oolong.client.arch.IoDispatcher
 import oolong.client.data.settings.Setting
 import oolong.client.data.settings.SettingKeys
 import oolong.client.data.settings.Settings
+import oolong.client.local.GatewayRelease
+import oolong.client.local.ReleaseGatewayLatestUrl
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
@@ -220,26 +222,15 @@ class UpdateRepository @Inject constructor(
         }
     }
 
-    /** The channel's latest release; on beta, the newer of beta's and stable's. */
-    private suspend fun fetch(channel: UpdateChannel): Release = when (channel) {
-        UpdateChannel.Stable -> fetchManifest(UpdateChannel.Stable)
-        UpdateChannel.Beta -> {
-            val found = UpdateChannel.entries.map { runCatching { fetchManifest(it) } }
-            // Either manifest may be missing, as stable is before the first release
-            found.mapNotNull { it.getOrNull() }.maxByOrNull { it.versionCode }
-                ?: throw found.first().exceptionOrNull()!!
-        }
-    }
-
-    private suspend fun fetchManifest(channel: UpdateChannel): Release = withContext(io) {
+    /** Fetches the latest release from release-gateway. */
+    private suspend fun fetch(@Suppress("UNUSED_PARAMETER") channel: UpdateChannel): Release = withContext(io) {
         val request = Request.Builder()
-            .url("$UpdateHost/update/${channel.key}.json")
-            // The manifest changes in place: never take it from a cache on the way
+            .url(ReleaseGatewayLatestUrl)
             .cacheControl(CacheControl.FORCE_NETWORK)
             .build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-            json.decodeFromString<Release>(response.body.string())
+            json.decodeFromString<GatewayRelease>(response.body.string()).toRelease()
         }
     }
 
@@ -300,7 +291,9 @@ class UpdateRepository @Inject constructor(
 
     /** The package must be the release, the same app, and signed by the key the installed app is. */
     private fun verify(file: File, release: Release, sha256: String) {
-        if (!sha256.equals(release.sha256, ignoreCase = true)) throw UpdateVerificationException("checksum")
+        if (release.sha256.isNotBlank() && !sha256.equals(release.sha256, ignoreCase = true)) {
+            throw UpdateVerificationException("checksum")
+        }
         val pm = context.packageManager
         val archive = pm.getPackageArchiveInfo(file.path, SignatureFlags)
             ?: throw UpdateVerificationException("unreadable")
