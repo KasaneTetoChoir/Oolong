@@ -41,6 +41,7 @@ import oolong.client.navigation.transition.PageDisplay
 import oolong.client.navigation.transition.PagePeek
 import oolong.client.navigation.transition.PageTransitions
 import oolong.client.navigation.transition.rememberPageScenes
+import oolong.client.ui.captcha.CaptchaPage
 import oolong.client.ui.designsystem.LocalNavigationRailShown
 import oolong.client.ui.designsystem.adaptive.LocalWindowSizeClass
 import oolong.client.ui.designsystem.adaptive.WindowHeightSizeClass
@@ -63,6 +64,7 @@ import oolong.client.ui.main.NavigationItem
 import oolong.client.ui.main.NavigationRail
 import oolong.client.ui.main.notifications.NotificationsPage
 import oolong.client.ui.main.rememberMainTabItems
+import oolong.client.ui.offline.OfflineThreadsPage
 import oolong.client.ui.photoview.PhotoViewerHost
 import oolong.client.ui.reader.ReaderPage
 import oolong.client.ui.search.SearchPage
@@ -127,9 +129,11 @@ private fun KeyContent(key: Key) {
         HistoryKey -> HistoryPage()
         ThreadStoreKey -> ThreadStorePage()
         LikesKey -> LikesPage()
+        OfflineThreadsKey -> OfflineThreadsPage()
         HotTopicListKey -> HotTopicListPage()
         is TopicKey -> TopicPage(key)
         is WebViewKey -> WebViewPage(key.initialUrl)
+        is CaptchaKey -> CaptchaPage(key)
         LoginKey -> LoginPage()
         SettingsKey -> SettingsPage()
         AccountManageKey -> AccountManagePage()
@@ -164,7 +168,7 @@ private fun KeyContent(key: Key) {
 /** Where [this] goes when two panes fit; null for pages that show over others. */
 internal val Key.paneRole: PaneRole?
     get() = when (this) {
-        MainKey, is ForumKey, is SearchKey, HistoryKey, ThreadStoreKey, LikesKey, HotTopicListKey, is TopicKey,
+        MainKey, is ForumKey, is SearchKey, HistoryKey, ThreadStoreKey, LikesKey, OfflineThreadsKey, HotTopicListKey, is TopicKey,
         is ForumSearchPostKey, SettingsKey, is NotificationsKey -> PaneRole.List
 
         // The reader takes the whole window, laying out its own contents beside the text when wide
@@ -178,11 +182,11 @@ internal val Key.paneRole: PaneRole?
  * Lists lay themselves out for the width they get; web pages and logging in are sized by the web.
  */
 private val Key.readsAtWidth: Boolean
-    get() = paneRole == PaneRole.Detail && this !is WebViewKey
+    get() = paneRole == PaneRole.Detail && this !is WebViewKey && this !is CaptchaKey
 
 /** Whether [this] is done and left, as logging in or reporting a post, shown as a sheet on wide windows. */
 private val Key.isTask: Boolean
-    get() = this == LoginKey || (this is WebViewKey && task)
+    get() = this == LoginKey || (this is WebViewKey && task) || this is CaptchaKey
 
 private fun Key.metadata(): Map<String, Any> = when (presentation) {
     Presentation.Sheet -> BottomSheetSceneStrategy.bottomSheet()

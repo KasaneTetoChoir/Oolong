@@ -86,7 +86,7 @@ android {
     }
     defaultConfig {
         applicationId = "oolong.client.dehydrated"
-        minSdk = 24
+        minSdk = 26
         targetSdk = 37
         versionCode = resolvedVersionCode
         versionName = resolvedVersionName
@@ -331,6 +331,7 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
+    implementation(libs.androidx.work.runtime)
     implementation(libs.androidx.palette)
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.appfunctions)

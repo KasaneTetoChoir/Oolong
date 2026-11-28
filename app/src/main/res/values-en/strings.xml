@@ -58,12 +58,41 @@
     <string name="title_default">Oolong</string>
     <string name="title_my_collect">Saved</string>
     <string name="title_my_likes">Likes</string>
+    <string name="title_offline_threads">Offline threads</string>
+    <string name="offline_empty">No offline threads</string>
+    <string name="offline_save">Save offline</string>
+    <string name="offline_saving">Saving offline</string>
+    <string name="offline_saved">Saved offline</string>
+    <string name="offline_save_all">Save all floors</string>
+    <string name="offline_save_author">Save the OP\'s floors only</string>
+    <string name="offline_update">Update offline copy</string>
+    <string name="offline_delete">Delete offline copy</string>
+    <string name="offline_unavailable">Not available offline</string>
+    <string name="offline_channel">Saving offline</string>
+    <string name="offline_state_saving_pages">Saving page %1$d of %2$d</string>
+    <string name="offline_state_failed">Not finished</string>
+    <string name="offline_state_gone">Removed from the forum</string>
+    <string name="offline_state_missing">%1$d pictures not saved</string>
+    <plurals name="offline_floors">
+        <item quantity="one">%1$d floor</item>
+        <item quantity="other">%1$d floors</item>
+    </plurals>
     <string name="likes_tab_threads">Threads</string>
     <string name="likes_tab_replies">Replies</string>
     <string name="likes_reply_meta">%1$s · %2$s</string>
     <string name="title_at_me">Mentions</string>
     <string name="text_message_list_item_reply_my_thread">Replied to your thread: %1$s</string>
     <string name="title_reply_me">Replies</string>
+    <!-- The tabs of Messages -->
+    <string name="messages_tab_replies">Replies</string>
+    <string name="messages_tab_mentions">Mentions</string>
+    <string name="messages_tab_likes">Likes</string>
+    <plurals name="text_likes_me">
+        <item quantity="one">%1$d like · %2$s</item>
+        <item quantity="other">%1$d likes · %2$s</item>
+    </plurals>
+    <string name="text_liked_one">Liked this · %1$s</string>
+    <string name="text_liked_deleted">This was deleted</string>
     <string name="title_send_to_desktop">Add to home screen</string>
     <string name="toast_send_to_desktop_success">Shortcut requested</string>
     <string name="toast_send_to_desktop_failed">Couldn\'t create shortcut: %1$s</string>
@@ -757,6 +786,8 @@
     <string name="reply_notice_dismiss">Don\'t show again</string>
     <string name="reply_official_client">Official app</string>
     <string name="reply_copied_for_official">Copied. You can paste it in the official app.</string>
+    <string name="reply_verify">Verify</string>
+    <string name="title_captcha">Verification</string>
     <string name="reply_error_verification">Complete verification to send. Your text has been kept.</string>
     <string name="reply_error_upload">Couldn\'t upload image: %1$s</string>
     <string name="reply_error_send">Couldn\'t send: %1$s</string>

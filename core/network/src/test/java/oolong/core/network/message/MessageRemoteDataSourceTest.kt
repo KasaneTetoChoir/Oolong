@@ -1,12 +1,21 @@
 package oolong.core.network.message
 
 import kotlinx.coroutines.test.runTest
+import mockwebserver3.MockResponse
+import okio.Buffer
 import oolong.core.network.FakeDevice
 import oolong.core.network.TiebaProfile
+import oolong.core.network.protos.agreeMe.AgreeItem
+import oolong.core.network.protos.agreeMe.AgreeMeRequest
+import oolong.core.network.protos.agreeMe.AgreeMeResponse
+import oolong.core.network.protos.agreeMe.AgreeMeResponseData
 import oolong.core.network.testing.FormServer
+import oolong.core.network.testing.assertProtobufParts
 import oolong.core.network.testing.assertSigned
 import oolong.core.network.testing.form
+import oolong.core.network.testing.multipartParts
 import oolong.core.network.testing.value
+import oolong.core.network.testing.withoutStatistics
 import org.junit.After
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -34,8 +43,8 @@ class MessageRemoteDataSourceTest {
         assertNull(form.value("bookmark"))
         assertNull(form.value("tbs"))
         assertEquals("1", form.value("personalized_rec_switch"))
-        assertEquals(server.commonParams.form(TiebaProfile.MESSAGE_FORM_12_52).map { it.first }.sorted() + "sign",
-            form.map { it.first }.filter { it != "sign" }.sorted() + "sign")
+        assertEquals(server.commonParams.form(TiebaProfile.MESSAGE_FORM).map { it.first }.sorted() + "sign",
+            form.withoutStatistics().map { it.first }.filter { it != "sign" }.sorted() + "sign")
         assertEquals("2", response.message?.replyMe)
         assertEquals("1", response.message?.fans)
     }
@@ -80,5 +89,29 @@ class MessageRemoteDataSourceTest {
 
         assertEquals("/c/u/feed/atme", server.takeRequest().target)
         assertEquals(emptyList(), response.atList)
+    }
+
+    @Test
+    fun `asks for a page of likes after the last one as the protobuf stack`() = runTest {
+        val item = AgreeItem(id = 41, type = 2, time = 1_700_000_000)
+        server.server.enqueue(
+            MockResponse.Builder()
+                .body(Buffer().write(AgreeMeResponse(data_ = AgreeMeResponseData(has_more = 1, agree_list = listOf(item))).encode()))
+                .build()
+        )
+
+        val response = dataSource.agreeMe(after = 94359475)
+
+        val request = server.takeRequest()
+        assertEquals("/c/u/feed/agreeme?cmd=309593&format=protobuf", request.target)
+        server.commonParams.headers(TiebaProfile.PROTO).forEach { (name, value) -> assertEquals(value, request.headers[name], name) }
+        val parts = multipartParts(request.headers["Content-Type"]!!, request.body!!)
+        val sent = AgreeMeRequest.ADAPTER.decode(assertProtobufParts(parts)).data_!!
+        assertEquals(server.commonParams.protobuf(TiebaProfile.PROTO), sent.common)
+        assertEquals(94359475L, sent.id)
+        assertEquals(20, sent.rn)
+        assertEquals(FakeDevice.screenWidth, sent.scr_w)
+        assertEquals(listOf(item), response.agree_list)
+        assertEquals(1, response.has_more)
     }
 }

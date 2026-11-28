@@ -13,6 +13,7 @@ import oolong.core.network.protos.userPost.UserPostRequest
 import oolong.core.network.protos.userPost.UserPostResponse
 import oolong.core.network.protos.userPost.UserPostResponseData
 import oolong.core.network.testing.FormServer
+import oolong.core.network.testing.assertProtobufParts
 import oolong.core.network.testing.assertSigned
 import oolong.core.network.testing.form
 import oolong.core.network.testing.multipartParts
@@ -37,10 +38,9 @@ class UserRemoteDataSourceTest {
     private fun sentData(target: String): ByteString {
         val request = server.takeRequest()
         assertEquals(target, request.target)
-        commonParams.headers(TiebaProfile.PROTO_12_52).forEach { (name, value) -> assertEquals(value, request.headers[name], name) }
+        commonParams.headers(TiebaProfile.PROTO).forEach { (name, value) -> assertEquals(value, request.headers[name], name) }
         val parts = multipartParts(request.headers["Content-Type"]!!, request.body!!)
-        assertEquals(listOf("stoken", "data"), parts.map { it.first })
-        return parts[1].second
+        return assertProtobufParts(parts)
     }
 
     @Test
@@ -53,7 +53,7 @@ class UserRemoteDataSourceTest {
         assertEquals(777L, sent.friend_uid)
         assertEquals(1, sent.is_guest)
         assertEquals(12345L, sent.uid)
-        assertEquals(commonParams.protobuf(TiebaProfile.PROTO_12_52), sent.common)
+        assertEquals(commonParams.protobuf(TiebaProfile.PROTO), sent.common)
     }
 
     @Test
@@ -170,7 +170,7 @@ class UserRemoteDataSourceTest {
         val request = server.takeRequest()
         assertEquals("/c/u/feed/userAgree", request.target)
         assertEquals("hybrid", request.headers["Subapp-Type"])
-        commonParams.headers(TiebaProfile.WEB_12_52).forEach { (name, value) -> assertEquals(value, request.headers[name], name) }
+        commonParams.headers(TiebaProfile.WEB).forEach { (name, value) -> assertEquals(value, request.headers[name], name) }
         val form = request.form()
         assertSigned(form, withSig = false)
         assertEquals("2", form.value("tab_id"))
