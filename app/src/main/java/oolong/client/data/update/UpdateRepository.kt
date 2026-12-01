@@ -312,21 +312,39 @@ class UpdateRepository @Inject constructor(
      */
     fun install(download: UpdateDownload.Ready) {
         if (_installing.value) return
-        _installing.value = true
         val file = download.file
+        // The package lives in the cache, which the system or the user may have cleared since
+        if (!file.exists()) {
+            _download.value = UpdateDownload.Idle
+            download(download.release)
+            return
+        }
+        _installing.value = true
         scope.launch(io) {
-            // For the notice once the app is replaced: this update is the app's own doing
-            settings.save(PendingUpdate, download.release.versionName)
-            val installer = context.packageManager.packageInstaller
-            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
-                setAppPackageName(context.packageName)
-                setSize(file.length())
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) setRequestUpdateOwnership(true)
+            try {
+                commit(file, download.release)
+            } catch (e: IOException) {
+                installEnded()
+                _download.value = if (file.exists()) UpdateDownload.Failed(download.release, e) else UpdateDownload.Idle
             }
-            val id = installer.createSession(params)
+        }
+    }
+
+    /** Writes [file] into an install session and commits it; a session left half written is dropped. */
+    private suspend fun commit(file: File, release: Release) {
+        // For the notice once the app is replaced: this update is the app's own doing
+        settings.save(PendingUpdate, release.versionName)
+        val installer = context.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            setAppPackageName(context.packageName)
+            setSize(file.length())
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) setRequestUpdateOwnership(true)
+        }
+        val id = installer.createSession(params)
+        try {
             installer.openSession(id).use { session ->
                 session.openWrite("oolong.apk", 0, file.length()).use { output ->
                     file.inputStream().use { it.copyTo(output) }
@@ -337,6 +355,9 @@ class UpdateRepository @Inject constructor(
                     (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
                 session.commit(PendingIntent.getBroadcast(context, id, intent, flags).intentSender)
             }
+        } catch (e: IOException) {
+            installer.abandonSession(id)
+            throw e
         }
     }
 

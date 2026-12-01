@@ -83,7 +83,7 @@ class ForumHotWidget : GlanceAppWidget() {
         provideContent {
             val name = currentState(ForumNameKey)
             val shows = currentState(ShowsKey).toShows()
-            val shown = rememberShown(initial, name, shows, refresh = currentState(RefreshKey)) { fresh -> name?.let { load(context, it, shows, fresh) } }
+            val shown = rememberShown(ForumHotWidget::class, initial, name, shows, refresh = currentState(RefreshKey)) { fresh -> name?.let { load(context, it, shows, fresh) } }
             Content(name, appWidgetId, shown, signing = currentState(SigningKey) == true, signedHere = currentState(SignedKey))
         }
     }

@@ -30,12 +30,17 @@ object CrashLogs {
     @Volatile
     var page: String? = null
 
-    /** Records uncaught exceptions before the default handler takes the process down. */
-    fun install(context: Context) {
-        val app = context.applicationContext
+    /**
+     * Records uncaught exceptions before the default handler takes the process down, and tells
+     * [onCrash]. [context] may be the application's base context, so that crashes are kept from
+     * the very start of the process.
+     */
+    fun install(context: Context, onCrash: () -> Unit = {}) {
+        val app = context.applicationContext ?: context
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             runCatching { record(app, thread, error) }
+            runCatching { onCrash() }
             previous?.uncaughtException(thread, error)
         }
     }

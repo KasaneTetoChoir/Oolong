@@ -8,7 +8,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.core.content.pm.PackageInfoCompat
 import kotlinx.coroutines.Dispatchers
@@ -17,6 +20,7 @@ import oolong.client.BuildConfig
 import java.io.File
 import java.security.MessageDigest
 import java.util.zip.ZipInputStream
+import kotlin.concurrent.thread
 
 /**
  * Bringing data over from the old app (贴吧 Lite, `com.huanchengfly.tieba.post`).
@@ -27,6 +31,10 @@ import java.util.zip.ZipInputStream
  * the next process moves the files into place before anything has opened them ([applyStaged]),
  * and the usual paths read them: Room's migrations or the old-database import, DataStore with
  * [LegacyPackageMigration], and preferences rewritten here.
+ *
+ * What Oolong held before is kept aside until the app has run a while on the imported data. If it
+ * goes down twice soon after starting before that, the next start puts the earlier data back
+ * ([restoreIfCrashing]) so the app opens again, and says so once ([consumeRestored]).
  */
 object LegacyImport {
     const val PACKAGE = "com.huanchengfly.tieba.post"
@@ -116,9 +124,12 @@ object LegacyImport {
      * preferences file.
      */
     fun applyStaged(base: Context) {
+        if (!isMainProcess(base)) return
+        restoreIfCrashing(base)
         val staging = stagingDir(base)
-        if (!File(staging, READY).exists() || !isMainProcess(base)) return
+        if (!File(staging, READY).exists()) return
         val dataDir = File(base.applicationInfo.dataDir)
+        val backedUp = runCatching { backUp(base, staging) }.isSuccess
         runCatching {
             val databases = File(dataDir, "databases").apply { mkdirs() }
             val stagedRoom = File(staging, "databases/$ROOM_DB")
@@ -146,7 +157,87 @@ object LegacyImport {
                 .forEach { it.copyTo(File(base.filesDir, it.name), overwrite = true) }
             File(base.filesDir, IMPORTED).writeText(System.currentTimeMillis().toString())
         }
+        if (backedUp) File(base.filesDir, GUARD).writeText("0") else File(base.filesDir, BACKUP).deleteRecursively()
         staging.deleteRecursively()
+    }
+
+    /** The folders an import writes over, by the name their copy is kept under. */
+    private fun places(base: Context): Map<String, File> {
+        val dataDir = File(base.applicationInfo.dataDir)
+        return mapOf(
+            "databases" to File(dataDir, "databases"),
+            "shared_prefs" to File(dataDir, "shared_prefs"),
+            "datastore" to File(base.filesDir, "datastore"),
+        )
+    }
+
+    /** Keeps a copy of what the import in [staging] writes over, and notes the files it adds. */
+    private fun backUp(base: Context, staging: File) {
+        val backup = File(base.filesDir, BACKUP).apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        places(base).forEach { (name, dir) -> if (dir.exists()) dir.copyRecursively(File(backup, name)) }
+        val (replaced, added) = File(staging, "files").listFiles { f -> f.isFile }.orEmpty()
+            .map { File(base.filesDir, it.name) }
+            .partition { it.exists() }
+        replaced.forEach { it.copyTo(File(backup, "files/${it.name}")) }
+        File(backup, ADDED).writeText(added.joinToString("\n") { it.name })
+    }
+
+    /**
+     * Puts back what Oolong held before an import once the app has gone down [MAX_CRASHES] times
+     * soon after starting since it, before it ever ran a while.
+     */
+    private fun restoreIfCrashing(base: Context) {
+        val guard = File(base.filesDir, GUARD)
+        if (!guard.exists()) return
+        val crashes = runCatching { guard.readText().trim().toInt() }.getOrDefault(0)
+        if (crashes < MAX_CRASHES) return
+        val backup = File(base.filesDir, BACKUP)
+        runCatching {
+            places(base).forEach { (name, dir) ->
+                dir.deleteRecursively()
+                File(backup, name).takeIf { it.exists() }?.copyRecursively(dir)
+            }
+            File(backup, ADDED).takeIf { it.exists() }?.readLines()?.filter { it.isNotBlank() }
+                ?.forEach { File(base.filesDir, it).delete() }
+            File(backup, "files").listFiles().orEmpty().forEach { it.copyTo(File(base.filesDir, it.name), overwrite = true) }
+            File(base.filesDir, RESTORED).writeText(System.currentTimeMillis().toString())
+        }
+        File(base.filesDir, IMPORTED).delete()
+        backup.deleteRecursively()
+        guard.delete()
+    }
+
+    /** Counts a crash against the data just imported, when it comes soon after the app started. */
+    fun crashed(base: Context) {
+        val guard = File(base.filesDir, GUARD)
+        if (!guard.exists() || !isMainProcess(base)) return
+        if (SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime() > SETTLE_MILLIS) return
+        val crashes = runCatching { guard.readText().trim().toInt() }.getOrDefault(0)
+        guard.writeText((crashes + 1).toString())
+    }
+
+    /**
+     * Once the app has run a while on imported data, it is taken as good: the copy of what was
+     * there before goes. Call as the main process starts.
+     */
+    fun settle(context: Context) {
+        val guard = File(context.filesDir, GUARD)
+        if (!guard.exists() || !isMainProcess(context)) return
+        Handler(Looper.getMainLooper()).postDelayed({
+            thread {
+                guard.delete()
+                File(context.filesDir, BACKUP).deleteRecursively()
+            }
+        }, SETTLE_MILLIS)
+    }
+
+    /** Whether the data before an import was put back since the last time this was asked; asks only once. */
+    fun consumeRestored(context: Context): Boolean {
+        val marker = File(context.filesDir, RESTORED)
+        return marker.exists().also { if (it) marker.delete() }
     }
 
     /** Whether an import finished since the last time this was asked; asks only once. */
@@ -169,6 +260,12 @@ object LegacyImport {
     private val ROOM_FILES = listOf(ROOM_DB, "$ROOM_DB-wal", "$ROOM_DB-shm", "$ROOM_DB-journal")
     private const val READY = ".ready"
     private const val IMPORTED = "legacy-imported"
+    private const val GUARD = "legacy-guard"
+    private const val BACKUP = "legacy-backup"
+    private const val ADDED = "added"
+    private const val RESTORED = "legacy-restored"
+    private const val MAX_CRASHES = 2
+    private const val SETTLE_MILLIS = 20_000L
     private val ALLOWED = Regex("""databases/(app|tblite)\.db|shared_prefs/[\w.-]+\.xml|files/datastore/[\w.-]+\.preferences_pb|files/[\w.-]+\.(jpg|jpeg|png|webp)""")
 
     private fun stagingDir(context: Context) = File(context.filesDir, "legacy-import")

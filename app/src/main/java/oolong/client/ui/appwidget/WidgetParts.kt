@@ -3,6 +3,7 @@ package oolong.client.ui.appwidget
 import android.content.Context
 import android.graphics.Bitmap
 import android.os.Build
+import android.os.SystemClock
 import android.text.format.DateFormat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,6 +38,11 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.launch
 import oolong.client.data.settings.SettingKeys
 import oolong.client.data.settings.Settings
 import java.util.Date
@@ -128,19 +134,63 @@ internal val RefreshKey = longPreferencesKey("refresh")
  *
  * Loading here rather than before the content is provided is what makes a widget that is already
  * showing load again: an update to a running widget only recomposes it.
+ *
+ * Every size of a widget is composed apart and asks for the same; [kind], the widget's kind, with
+ * [what] and [refresh] tells them apart from other loads, so the sizes share one load.
  */
 @Composable
-internal fun <T : Any> rememberShown(initial: T?, vararg what: Any?, refresh: Any?, load: suspend (fresh: Boolean) -> T?): Shown<T> {
+internal fun <T : Any> rememberShown(kind: Any, initial: T?, vararg what: Any?, refresh: Any?, load: suspend (fresh: Boolean) -> T?): Shown<T> {
     val shownFor = remember { arrayOfNulls<Any?>(1) }
     val shown by produceState(Shown(initial, loading = true), *what, refresh) {
         val same = shownFor[0]?.let { (it as Array<*>).contentEquals(what) } ?: true
         if (!same) load(false)?.let { value = Shown(it, loading = true) }
         shownFor[0] = arrayOf(*what)
-        val fresh = load(true)
+        val fresh = SharedLoads.load(listOf(kind, refresh, *what)) { load(true) }
         // A failed load keeps what shows, if anything does
         if (fresh != null || value.value == null) value = Shown(fresh, loading = false)
     }
     return shown
+}
+
+/**
+ * Loads that the sizes of a widget, composed one beside another, share: one asked for while the
+ * same is on its way, or just came, takes its result instead of loading again.
+ */
+private object SharedLoads {
+    /** How long a load's result stands for the sizes composed after it. */
+    private const val KEEP_MILLIS = 10_000L
+
+    private class Entry {
+        val result = CompletableDeferred<Any?>()
+
+        /** When the load ended, 0 while it runs. */
+        var doneAt = 0L
+    }
+
+    private val entries = HashMap<List<Any?>, Entry>()
+
+    @OptIn(DelicateCoroutinesApi::class)
+    @Suppress("UNCHECKED_CAST")
+    suspend fun <T> load(key: List<Any?>, load: suspend () -> T): T {
+        var started = false
+        val entry = synchronized(entries) {
+            val now = SystemClock.elapsedRealtime()
+            entries.values.removeAll { it.doneAt != 0L && now - it.doneAt > KEEP_MILLIS }
+            entries.getOrPut(key) {
+                started = true
+                Entry()
+            }
+        }
+        // Not tied to the size that asked first, which may leave before the rest
+        if (started) {
+            GlobalScope.launch(Dispatchers.IO) {
+                val result = runCatching { load() }
+                synchronized(entries) { entry.doneAt = SystemClock.elapsedRealtime() }
+                result.fold({ entry.result.complete(it) }, { entry.result.completeExceptionally(it) })
+            }
+        }
+        return entry.result.await() as T
+    }
 }
 
 /**

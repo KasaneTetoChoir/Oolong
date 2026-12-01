@@ -24,6 +24,8 @@ import coil3.memory.MemoryCache
 import oolong.client.R
 import oolong.client.media.ImageUtil
 import oolong.client.model.PhotoViewData
+import oolong.client.navigation.Navigator
+import oolong.client.navigation.ThreadKey
 import oolong.client.ui.designsystem.ContextMenuHost
 import oolong.client.ui.designsystem.ContextMenuItem
 import oolong.client.ui.designsystem.theme.Symbols
@@ -43,21 +45,34 @@ internal data class PhotoOpening(
     /** Height over width of the picture, or 0 when not known. */
     val aspect: Float,
     val id: Long,
-    /** The thread the pictures are in, to tell and go to their floors; null outside one. */
+    /** Where the pictures' floors are told and gone to ([LocalPhotoFloors]); null where they aren't. */
     val floors: PhotoFloors?,
 )
 
-/** The thread under the viewer, which tells the floor a picture's post is on and goes to it. */
+/** Tells the floor a picture's post is on and goes to it: in the thread under the viewer, or by opening the thread. */
 @Stable
 interface PhotoFloors {
-    /** The floor of post [postId], or null while the thread hasn't loaded it. */
+    /** The floor of post [postId], or null when not known, as while the thread hasn't loaded it. */
     fun floorOf(postId: Long): Int?
 
-    /** Scrolls the thread to post [postId]. */
-    fun show(postId: Long)
+    /** Goes to post [postId] of thread [threadId]. */
+    fun show(threadId: Long, postId: Long)
+
+    /** Whether going to a floor opens another page, which the viewer then closes over at once. */
+    val opensPage: Boolean get() = false
 }
 
-/** The thread pictures opened here are in, for the viewer to show their floors; null outside one. */
+/** Outside a thread, where floors aren't known: going to one opens the thread at it. */
+@Stable
+class ThreadOpeningFloors(private val navigator: Navigator) : PhotoFloors {
+    override fun floorOf(postId: Long): Int? = null
+
+    override fun show(threadId: Long, postId: Long) = navigator.navigate(ThreadKey(threadId = threadId, postId = postId))
+
+    override val opensPage: Boolean get() = true
+}
+
+/** Where pictures opened here have their floors told and gone to; null where they have none. */
 val LocalPhotoFloors = staticCompositionLocalOf<PhotoFloors?> { null }
 
 /** Where a thumbnail is in the window, and whether enough of it shows to close back into. */
@@ -83,7 +98,7 @@ class PhotoViewer internal constructor() {
      *
      * @param thumbnail what the thumbnail showed, kept on screen until the original arrives
      * @param aspect the picture's height over its width, or 0 when not known
-     * @param floors the thread the pictures are in ([LocalPhotoFloors])
+     * @param floors where the pictures' floors are told and gone to ([LocalPhotoFloors])
      */
     fun open(
         data: PhotoViewData,

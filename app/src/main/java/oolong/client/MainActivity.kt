@@ -99,6 +99,7 @@ import oolong.client.background.sign.AutoSign
 import oolong.client.data.account.AccountRepository
 import oolong.client.data.error.userMessage
 import oolong.client.data.identity.ClientUtils
+import oolong.client.data.legacy.LegacyImport
 import oolong.client.data.link.ClipBoardForumLink
 import oolong.client.data.link.ClipBoardLink
 import oolong.client.data.link.ClipBoardLinkDetector
@@ -548,11 +549,14 @@ open class MainActivity : AppCompatActivity() {
         val crashDialogState = rememberDialogState()
         var crash by remember { mutableStateOf<CrashLogs.Entry?>(null) }
         var askToSend by remember { mutableStateOf(false) }
+        // The data imported from the old app kept the app from opening, and what was there before is back
+        var importRestored by remember { mutableStateOf(false) }
         AlertDialog(
             dialogState = crashDialogState,
-            title = { Text(text = stringResource(id = R.string.title_dialog_crashed)) },
+            title = { Text(text = stringResource(id = if (importRestored) R.string.title_dialog_import_restored else R.string.title_dialog_crashed)) },
             content = {
-                Text(text = stringResource(id = if (askToSend) R.string.message_dialog_crashed_send else R.string.message_dialog_crashed))
+                val crashed = stringResource(id = if (askToSend) R.string.message_dialog_crashed_send else R.string.message_dialog_crashed)
+                Text(text = if (importRestored) stringResource(id = R.string.message_dialog_import_restored) + "\n\n" + crashed else crashed)
             },
             buttons = {
                 if (askToSend) {
@@ -615,6 +619,11 @@ open class MainActivity : AppCompatActivity() {
                 CrashLogs.collectExits(this@MainActivity)
                 CrashLogs.takeUnnoticed(this@MainActivity)
             }
+            importRestored = withContext(Dispatchers.IO) { LegacyImport.consumeRestored(this@MainActivity) }
+            if (entry == null && importRestored) {
+                crashDialogState.show()
+                return@LaunchedEffect
+            }
             if (entry == null) {
                 if (Settings.of(this@MainActivity)[SettingKeys.LandingShown] && !Settings.of(this@MainActivity)[SettingKeys.UsageStatsAsked]) {
                     Settings.of(this@MainActivity)[SettingKeys.UsageStatsAsked] = true
@@ -624,7 +633,10 @@ open class MainActivity : AppCompatActivity() {
             }
             val sendable = withContext(Dispatchers.IO) { CrashReports.canSend(this@MainActivity, entry) }
             when (if (sendable) CrashReports.mode(this@MainActivity) else CrashReports.Mode.Never) {
-                CrashReports.Mode.Always -> withContext(Dispatchers.IO) { CrashReports.send(this@MainActivity, entry) }
+                CrashReports.Mode.Always -> {
+                    withContext(Dispatchers.IO) { CrashReports.send(this@MainActivity, entry) }
+                    if (importRestored) crashDialogState.show()
+                }
                 CrashReports.Mode.Ask -> {
                     crash = entry
                     askToSend = true

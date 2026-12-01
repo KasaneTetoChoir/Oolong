@@ -307,13 +307,25 @@ private fun Modifier.scrollEdgeGlass(top: Boolean, shown: () -> Float): Modifier
             endIntensity = 0f,
         )
     }
-    val style = remember(color, tint, frost, top, progressive) {
+    // The blur can't grow out of nothing: its weakest step is already a pixel or two wide, which
+    // would end in a line where the sharp content begins. Its last stretch fades into that instead
+    val handOffPx = with(density) { TopBarBlurHandOff.toPx() }
+    val handOff = remember(top, height, handOffPx) {
+        val stop = if (height > 0) (handOffPx / height).coerceIn(0f, 1f) else 0f
+        if (top) {
+            Brush.verticalGradient(0f to Color.Black, 1f - stop to Color.Black, 1f to Color.Transparent)
+        } else {
+            Brush.verticalGradient(0f to Color.Transparent, stop to Color.Black, 1f to Color.Black)
+        }
+    }
+    val style = remember(color, tint, frost, top, progressive, handOff) {
         HazeBlurStyle {
             // Read here, the style follows the scroll without being rebuilt
             backgroundColor(colors.background)
             blurRadius(TopBarBlur * frost * strength)
             noiseFactor(0f)
             progressive(progressive)
+            mask(handOff)
             colorEffects(listOf(HazeColorEffect.tint(scrollEdgeTint(color, tint * strength, top))))
         }
     }
@@ -332,6 +344,9 @@ private val TopBarBlur = 12.dp
 
 /** How far above its bottom edge the scroll edge's blur eases out. */
 private val TopBarBlurFade = 48.dp
+
+/** How far above its inner edge the scroll edge's blur fades into the sharp content. */
+private val TopBarBlurHandOff = 16.dp
 
 /** How far the content scrolls before the scroll edge is fully in. */
 internal val TopBarEdgeReveal = 32.dp

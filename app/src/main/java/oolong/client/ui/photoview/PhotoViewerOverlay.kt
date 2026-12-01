@@ -430,20 +430,27 @@ internal fun PhotoViewerOverlay(viewer: PhotoViewer, opening: PhotoOpening, orig
         )
         val editor = LocalImageEditor.current
         if (current != null && chrome > 0f && phase != Phase.Closing) ProvideMediaGlass(glass) {
-            val floors = opening.floors
-            val postId = current.postId
+            val postId = current.postId?.takeIf { it != 0L }
+            val threadId = opening.data.data?.threadId?.takeIf { it != 0L }
+            // Outside a thread, only pictures that tell which thread they are in have a floor to go to
+            val floors = opening.floors?.takeIf { !it.opensPage || threadId != null }
             PhotoChrome(
                 picture = current,
                 total = state.totalAmount,
                 floor = postId?.let { floors?.floorOf(it) },
                 hasFloor = floors != null && postId != null,
-                // The thread scrolls to the floor under the viewer, which then closes back into it
+                // The thread scrolls to the floor under the viewer, which then closes back into it;
+                // a thread opened at it is a page of its own, which the viewer leaves at once
                 onFloor = {
                     if (floors != null && postId != null) {
-                        floors.show(postId)
-                        scope.launch {
-                            delay(FloorCloseDelayMillis)
+                        floors.show(threadId ?: 0L, postId)
+                        if (floors.opensPage) {
                             close()
+                        } else {
+                            scope.launch {
+                                delay(FloorCloseDelayMillis)
+                                close()
+                            }
                         }
                     }
                 },
@@ -498,7 +505,29 @@ private fun Photo(
     val progress by rememberImageDownloadProgress(picture.originUrl)
     // Made once: the placeholder only matters until the picture is in
     val request = remember(picture.originUrl) { request(context, picture.originUrl, placeholder) }
-    BoxWithConstraints(modifier = Modifier.fillMaxSize().then(handles), contentAlignment = Alignment.Center) {
+    // The picture's own taps and long presses go by time alone, so a drag nothing takes, as one
+    // up or across a picture that can't move that way, would end as a tap or hold as a long press
+    var moved by remember { mutableStateOf(false) }
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    moved = false
+                    val slop = viewConfiguration.touchSlop
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.changes.count { it.pressed } > 1) moved = true
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if ((change.position - down.position).getDistance() > slop) moved = true
+                        if (!change.pressed) break
+                    }
+                }
+            }
+            .then(handles),
+        contentAlignment = Alignment.Center,
+    ) {
         // A long picture is read down a column no wider than text is, as on a phone, rather than
         // across a wide window; its size is known from the post, or once it is in
         val loaded = zoomState.zoomable.contentSize
@@ -519,8 +548,8 @@ private fun Photo(
                 Modifier.fillMaxSize()
             }.mouseZoom(zoomState.zoomable),
             zoomState = zoomState,
-            onTap = { onTap(it) },
-            onLongPress = { onLongPress(it) },
+            onTap = { if (!moved) onTap(it) },
+            onLongPress = { if (!moved) onLongPress(it) },
             onState = { state ->
                 loading = state is AsyncImagePainter.State.Loading
                 if (state is AsyncImagePainter.State.Success) {

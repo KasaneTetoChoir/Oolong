@@ -147,14 +147,22 @@ class GuestRepositoryRoutingTest {
         assertTrue(localForumStore.isFollowed(52L))
         coVerify(exactly = 0) { likeRemote.like(any(), any(), any(), any()) }
 
-        // Guest mode: loading frs page backfills liked = true from local store
-        coEvery { forumRemote.page("吧名", 1, 1, 0, false, 0) } returns FrsPageResponseData(
+        // Guest mode: loading frs page backfills liked = true from local store (both quick header and full page)
+        coEvery {
+            forumRemote.page("吧名", any(), any(), 1, 1, any(), any(), any(), any(), any())
+        } returns FrsPageResponseData(
             forum = ForumInfo(id = 52L, name = "吧名", avatar = "a52", is_like = 0),
             page = ProtoPage(has_more = 0),
             anti = Anti(tbs = ""),
         )
         val page = repo.threads("吧名", 0L, ForumTab.Latest, ForumCursor.FrsPage(1))
         assertTrue(page.forum!!.liked)
+        var quickForum: ForumDetail? = null
+        val openedPage = repo.threads("吧名", 0L, ForumTab.Latest, ForumCursor.FrsPage(1), opening = true) {
+            quickForum = it
+        }
+        assertTrue(quickForum!!.liked)
+        assertTrue(openedPage.forum!!.liked)
 
         // Guest mode: unlike removes locally without remote call
         val unliked = repo.unlike(liked, tbs = null)

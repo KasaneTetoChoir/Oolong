@@ -760,6 +760,7 @@
     <string name="block_reason_keyword">关键词「%1$s」</string>
     <string name="block_reason_regex">正则「%1$s」</string>
     <string name="settings_block_video">不看视频帖</string>
+    <string name="settings_block_activity">不看官方活动帖</string>
     <string name="btn_full_screen">全屏</string>
     <string name="btn_play">播放</string>
     <string name="title_sub_posts">%d 楼的回复</string>
@@ -1002,6 +1003,8 @@
     <string name="crash_kind_freeze">应用无响应</string>
     <string name="crash_kind_native">原生崩溃</string>
     <string name="title_dialog_crashed">上次异常退出</string>
+    <string name="title_dialog_import_restored">已恢复导入前的数据</string>
+    <string name="message_dialog_import_restored">从贴吧 Lite 导入的数据使应用无法打开，已恢复到导入之前的状态。</string>
     <string name="message_dialog_crashed">崩溃日志已保存在本机，反馈问题时可以附上。</string>
     <string name="button_view_crash_log">查看</string>
     <string name="message_dialog_crashed_send">崩溃日志已保存在本机。发送给开发者有助于修复这个问题，日志不含账号信息。</string>

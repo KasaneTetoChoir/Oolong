@@ -82,7 +82,7 @@ fun ThreadRoute(
     val photoFloors = remember(viewModel) {
         object : PhotoFloors {
             override fun floorOf(postId: Long): Int? = viewModel.floorOf(postId)
-            override fun show(postId: Long) = viewModel.goToPost(postId)
+            override fun show(threadId: Long, postId: Long) = viewModel.goToPost(postId)
         }
     }
     LaunchedEffect(viewModel) {

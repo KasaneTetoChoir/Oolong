@@ -770,6 +770,7 @@
     <string name="block_reason_keyword">keyword “%1$s”</string>
     <string name="block_reason_regex">regex “%1$s”</string>
     <string name="settings_block_video">Hide video threads</string>
+    <string name="settings_block_activity">Hide official event threads</string>
     <string name="btn_full_screen">Full screen</string>
     <string name="btn_play">Play</string>
     <string name="title_sub_posts">Comments on #%d</string>
@@ -1022,6 +1023,8 @@
     <string name="crash_kind_freeze">App not responding</string>
     <string name="crash_kind_native">Native crash</string>
     <string name="title_dialog_crashed">The app closed unexpectedly</string>
+    <string name="title_dialog_import_restored">Data before the import restored</string>
+    <string name="message_dialog_import_restored">The data imported from Tieba Lite kept the app from opening, so the data from before the import has been put back.</string>
     <string name="message_dialog_crashed">A crash log is kept on this device. You can attach it when reporting the problem.</string>
     <string name="button_view_crash_log">View</string>
     <string name="message_dialog_crashed_send">A crash log is kept on this device. Sending it to the developer helps fix the problem; it holds no account details.</string>

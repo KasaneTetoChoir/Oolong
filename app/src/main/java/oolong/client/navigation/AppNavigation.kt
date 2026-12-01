@@ -65,7 +65,9 @@ import oolong.client.ui.main.NavigationRail
 import oolong.client.ui.main.notifications.NotificationsPage
 import oolong.client.ui.main.rememberMainTabItems
 import oolong.client.ui.offline.OfflineThreadsPage
+import oolong.client.ui.photoview.LocalPhotoFloors
 import oolong.client.ui.photoview.PhotoViewerHost
+import oolong.client.ui.photoview.ThreadOpeningFloors
 import oolong.client.ui.reader.ReaderPage
 import oolong.client.ui.search.SearchPage
 import oolong.client.ui.settings.SettingsPage
@@ -309,9 +311,12 @@ fun AppNavDisplay(
                                     ) { page ->
                                         val isTop = backStack.lastOrNull() == page
                                         val pageNavigator = remember(navigator, page) { navigator.forPage(page) }
+                                        // Pictures opened outside a thread go to their floor by opening the thread
+                                        val photoFloors = remember(pageNavigator) { ThreadOpeningFloors(pageNavigator) }
                                         CompositionLocalProvider(
                                             LocalIsTopEntry provides isTop,
                                             LocalNavigator provides pageNavigator,
+                                            LocalPhotoFloors provides photoFloors,
                                         ) {
                                             if (page.key.readsAtWidth) {
                                                 ReadingWidth { KeyContent(page.key) }

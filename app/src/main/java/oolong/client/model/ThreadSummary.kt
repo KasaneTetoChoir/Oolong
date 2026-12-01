@@ -24,8 +24,10 @@ data class ThreadSummary(
     /** What the list shows of the thread, cut short by the server. */
     val abstract: String,
     val firstPostId: Long,
-    /** The whole first floor. */
+    /** The whole first floor, or what the list showed of it when [firstPostShort]. */
     val firstPost: ImmutableList<PostContent> = persistentListOf(),
+    /** Whether the list gave only the abstract and the pictures of the first floor, not all of it. */
+    val firstPostShort: Boolean = false,
     val images: ImmutableList<ThreadImage> = persistentListOf(),
     val video: ThreadVideo? = null,
     /** The thread this one shares, if it shares one. */
@@ -35,6 +37,8 @@ data class ThreadSummary(
     val agree: Agree = Agree(0, agreed = false),
     /** Marked good by the forum's moderators. */
     val isGood: Boolean = false,
+    /** An event Tieba itself runs, put among the forum's own threads. */
+    val isActivity: Boolean = false,
     /** Pinned to the top of its forum; null where that isn't told, as on the thread page. */
     val isTop: Boolean? = null,
     /** The forum's section the thread is filed under, shown before the title; empty for none. */

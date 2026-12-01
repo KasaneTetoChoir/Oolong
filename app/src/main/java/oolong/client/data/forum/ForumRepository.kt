@@ -2,11 +2,14 @@ package oolong.client.data.forum
 
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import oolong.client.arch.IoDispatcher
 import oolong.client.arch.Page
 import oolong.client.data.thread.EmoticonRegistry
 import oolong.client.data.thread.toPostContent
+import oolong.client.data.thread.toThreadSummaries
 import oolong.client.data.thread.toThreadSummary
 import oolong.client.diagnostics.RecentResponses
 import oolong.client.local.LocalForumStore
@@ -20,14 +23,18 @@ import oolong.client.model.ForumTab
 import oolong.client.model.GoodClass
 import oolong.client.model.ThreadSummary
 import oolong.client.model.plainText
+import oolong.core.network.forum.FirstGet
 import oolong.core.network.forum.ForumRemoteDataSource
+import oolong.core.network.forum.FrsTab
 import oolong.core.network.forum.LikeRemoteDataSource
 import oolong.core.network.identity.SessionProvider
 import oolong.core.network.protos.ThreadInfo
 import oolong.core.network.protos.User
+import oolong.core.network.protos.feed.LayoutFactory
 import oolong.core.network.protos.forumRuleDetail.ForumRuleDetailResponseData
 import oolong.core.network.protos.frsPage.FrsPageResponseData
 import oolong.core.network.sign.SignRemoteDataSource
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -36,19 +43,38 @@ fun interface VideoThreadFilter {
     fun hidesVideos(): Boolean
 }
 
-/** Where the next page of a forum's threads comes from. */
+/** Whether the user hides the events Tieba itself runs from thread lists. */
+fun interface ActivityThreadFilter {
+    fun hidesActivities(): Boolean
+}
+
+/**
+ * Where the next page of a forum's threads comes from. [shown] counts the threads the list
+ * shows before it, which the requests tell.
+ */
 sealed interface ForumCursor {
+    val shown: Int
+
     /** A page of frs/page, which lists its first threads and the ids of the rest. */
-    data class FrsPage(val page: Int) : ForumCursor
+    data class FrsPage(val page: Int, override val shown: Int = 0) : ForumCursor
 
-    /** Threads of [ids] that frs/page [page] listed; after them, the next page if [pageHasMore]. */
-    data class FrsThreads(val page: Int, val ids: List<Long>, val pageHasMore: Boolean) : ForumCursor
+    /**
+     * Threads of [ids] that frs/page [page] listed, the first batch of them or, after it, all the
+     * rest; after them, the next page if [pageHasMore].
+     */
+    data class FrsThreads(
+        val page: Int,
+        val ids: List<Long>,
+        val pageHasMore: Boolean,
+        override val shown: Int = 0,
+        val firstBatch: Boolean = true,
+    ) : ForumCursor
 
-    /** A page of a moderators' tab, after the thread [lastThreadId]. */
-    data class Custom(val page: Int, val lastThreadId: Long) : ForumCursor
+    /** A page of a moderators' tab, or of the videos. */
+    data class Custom(val page: Int, override val shown: Int = 0) : ForumCursor
 
     companion object {
-        fun first(tab: ForumTab): ForumCursor = if (tab is ForumTab.Custom) Custom(1, 0) else FrsPage(1)
+        fun first(tab: ForumTab): ForumCursor = if (tab is ForumTab.Custom) Custom(1) else FrsPage(1)
     }
 }
 
@@ -72,11 +98,15 @@ class ForumRepository @Inject constructor(
     @IoDispatcher private val io: CoroutineDispatcher,
     private val emoticons: EmoticonRegistry,
     private val recent: RecentResponses = RecentResponses.None,
+    private val activityFilter: ActivityThreadFilter = ActivityThreadFilter { false },
     private val sessionProvider: SessionProvider? = null,
     private val localForums: LocalForumStore? = null,
 ) {
     private val isGuest: Boolean
         get() = sessionProvider != null && sessionProvider.currentSession() == null && localForums != null
+
+    private suspend fun ForumDetail.withGuestFollowState(): ForumDetail =
+        if (isGuest && !liked && localForums!!.isFollowed(id, name)) copy(liked = true) else this
     suspend fun forumRuleDetail(forumId: Long): ForumRuleDetail = withContext(io) {
         remote.forumRuleDetail(forumId).toForumRuleDetail(emoticons)
     }
@@ -93,10 +123,16 @@ class ForumRepository @Inject constructor(
         )
     }
 
+    /** What each forum's last page gave to send back with the requests after it. */
+    private val commonInfo = ConcurrentHashMap<String, String>()
+
     /**
-     * A page of [tab]'s threads from [cursor]. [forumId] may be 0 until frs/page has returned it,
-     * which only a [ForumCursor.FrsPage] load needs.
+     * A page of [tab]'s threads from [cursor], as the forum page asks for them. [forumId] may be 0
+     * until frs/page has returned it.
      *
+     * @param opening whether the forum page is opening: its first page then comes twice at once,
+     *   for the tab the forum picks, and for the latest threads in [sortType] when that isn't the
+     *   default; another tab is then asked for again
      * @param goodClassId the class of good threads to list, 0 for all of them
      */
     suspend fun threads(
@@ -106,64 +142,126 @@ class ForumRepository @Inject constructor(
         cursor: ForumCursor,
         sortType: Int = ForumSort.REPLY_TIME,
         goodClassId: Int = 0,
+        opening: Boolean = false,
+        onForum: (ForumDetail) -> Unit = {},
     ): ForumThreadsPage = withContext(io) {
-        val sortType = tab.sortType(sortType)
+        val frsTab = tab.frsTab()
+        val sort = if (tab == ForumTab.Latest) sortType else -1
         when (cursor) {
             is ForumCursor.FrsPage -> {
+                if (cursor.page == 1 && opening) {
+                    val opened = open(forumName, if (tab == ForumTab.Latest) sortType else ForumSort.REPLY_TIME, onForum)
+                    // Its own tab in its own order, as this one asks
+                    if (opened.tabId == frsTab?.id && (tab != ForumTab.Latest || opened.sortType == sortType)) {
+                        return@withContext opened.page
+                    }
+                    // The forum opened on another tab: this one is asked for as switching to it would
+                    val forum = opened.page.forum
+                    val rest = threads(forumName, forum?.id ?: forumId, tab, cursor, sortType, goodClassId)
+                    return@withContext rest.copy(forum = forum ?: rest.forum, tbs = opened.page.tbs ?: rest.tbs)
+                }
+                val first = cursor.page == 1
                 val data = remote.page(
-                    forumName = forumName,
-                    page = cursor.page,
-                    loadType = if (cursor.page == 1) 1 else 2,
-                    sortType = sortType,
-                    good = tab == ForumTab.Good,
-                    goodClassId = goodClassId,
+                    forumName, forumId, frsTab, cursor.page, if (first) 1 else 2, sort, goodClassId,
+                    commonInfo = commonInfo[forumName].orEmpty(), shownThreads = cursor.shown,
                 )
                 recent.keep(RecentResponses.ForumPage, data.encode())
-                val pageHasMore = data.page?.has_more == 1
-                val next = when {
-                    data.thread_id_list.isNotEmpty() -> ForumCursor.FrsThreads(cursor.page, data.thread_id_list, pageHasMore)
-                    pageHasMore -> ForumCursor.FrsPage(cursor.page + 1)
-                    else -> null
-                }
-                val loadedForum = data.toForumDetail()?.let { detail ->
-                    if (isGuest && !detail.liked && localForums!!.isFollowed(detail.id, detail.name)) {
-                        detail.copy(liked = true)
-                    } else {
-                        detail
-                    }
-                }
-                ForumThreadsPage(
-                    threads = Page(filter(data.thread_list, data.user_list), next),
-                    forum = loadedForum,
-                    tbs = data.anti?.tbs?.takeIf { it.isNotEmpty() },
-                )
+                frsPage(forumName, tab, cursor, data, emptyList())
             }
 
             is ForumCursor.FrsThreads -> {
-                val batch = cursor.ids.take(THREAD_BATCH)
-                val rest = cursor.ids.drop(THREAD_BATCH)
-                val data = remote.threadList(forumId, forumName, cursor.page, sortType, batch)
+                // The first batch, then all the rest at once
+                val batch = if (cursor.firstBatch) cursor.ids.take(THREAD_BATCH) else cursor.ids
+                val rest = cursor.ids.drop(batch.size)
+                val data = remote.threadList(
+                    forumId, forumName, cursor.page, sortType = sort, threadIds = batch, good = tab == ForumTab.Good,
+                    commonInfo = commonInfo[forumName].orEmpty(), shownThreads = cursor.shown,
+                )
                 recent.keep(RecentResponses.ForumThreads, data.encode())
+                val threads = data.page_data?.feed_list.orEmpty().toThreadSummaries(emoticons)
+                    .ifEmpty { data.thread_list.toSummaries(data.user_list) }
+                    .let(::filter)
+                val shown = cursor.shown + threads.size
                 val next = when {
-                    data.thread_list.isEmpty() -> null
-                    rest.isNotEmpty() -> cursor.copy(ids = rest)
-                    cursor.pageHasMore -> ForumCursor.FrsPage(cursor.page + 1)
+                    threads.isEmpty() && data.thread_list.isEmpty() -> null
+                    rest.isNotEmpty() -> cursor.copy(ids = rest, shown = shown, firstBatch = false)
+                    cursor.pageHasMore -> ForumCursor.FrsPage(cursor.page + 1, shown)
                     else -> null
                 }
-                ForumThreadsPage(Page(filter(data.thread_list, data.user_list), next))
+                ForumThreadsPage(Page(threads, next))
             }
 
             is ForumCursor.Custom -> {
                 val custom = tab as ForumTab.Custom
-                val data = remote.generalTabList(forumId, custom.id, custom.name, custom.type, cursor.page, cursor.lastThreadId)
+                val data = remote.generalTabList(
+                    forumId, forumName, custom.id, custom.name, custom.type, cursor.page,
+                    commonInfo = commonInfo[forumName].orEmpty(), shownThreads = cursor.shown,
+                )
                 recent.keep(RecentResponses.ForumTab, data.encode())
-                val threads = data.general_list
-                val next = if (data.has_more == 1 && threads.isNotEmpty()) {
-                    ForumCursor.Custom(cursor.page + 1, threads.last().id)
-                } else null
-                ForumThreadsPage(Page(filter(threads, data.user_list), next))
+                val threads = data.page_data?.feed_list.orEmpty().toThreadSummaries(emoticons)
+                    .ifEmpty { data.general_list.toSummaries(data.user_list) }
+                    .let(::filter)
+                val next = if (data.has_more == 1 && threads.isNotEmpty()) ForumCursor.Custom(cursor.page + 1, cursor.shown + threads.size) else null
+                ForumThreadsPage(Page(threads, next))
             }
         }
+    }
+
+    /**
+     * The forum's page as it opens, on the tab the forum picks, in [sortType] if it isn't the
+     * default and otherwise in the forum's own order. The forum itself goes to [onForum] as soon as
+     * the quick answer has it, ahead of the threads.
+     */
+    private suspend fun open(forumName: String, sortType: Int, onForum: (ForumDetail) -> Unit): Opened = coroutineScope {
+        // As the official client opens a forum: quickly with the pinned threads, and in full,
+        // which leaves them out; neither names a tab, so the forum opens on its own
+        val quick = async {
+            runCatching { remote.page(forumName, 0, null, 1, 1, -1, firstGet = FirstGet.Less) }.getOrNull()
+                ?.also { less -> less.toForumDetail()?.withGuestFollowState()?.let(onForum) }
+        }
+        // The official client opens in the forum's order even when the user last picked another,
+        // and only later pages follow the pick; asking for it here has the first page follow it too
+        val sort = if (sortType == ForumSort.REPLY_TIME) -1 else sortType
+        val full = async { remote.page(forumName, 0, null, 1, 1, sort, firstGet = FirstGet.Normal) }
+        val data = full.await()
+        val less = quick.await()
+        less?.let { recent.keep(RecentResponses.ForumPage, it.encode()) }
+        recent.keep(RecentResponses.ForumPage, data.encode())
+        val pinned = less?.page_data?.feed_list.orEmpty().filter { it.layout == TopThreadsLayout }
+        val tab = data.page_data_tab_id.takeIf { it != 0 } ?: data.frs_tab_default
+        Opened(tab, data.sort_type, frsPage(forumName, null, ForumCursor.FrsPage(1), data, pinned))
+    }
+
+    private class Opened(val tabId: Int, val sortType: Int, val page: ForumThreadsPage)
+
+    /** A page of frs/page: its threads, pinned ones first, and where the next ones come from. */
+    private suspend fun frsPage(
+        forumName: String,
+        tab: ForumTab?,
+        cursor: ForumCursor.FrsPage,
+        data: FrsPageResponseData,
+        pinned: List<LayoutFactory>,
+    ): ForumThreadsPage {
+        data.frs_common_info.takeIf { it.isNotEmpty() }?.let { commonInfo[forumName] = it }
+        val threads = (pinned + data.page_data?.feed_list.orEmpty()).toThreadSummaries(emoticons)
+            .ifEmpty { data.thread_list.toSummaries(data.user_list) }
+            .let(::filter)
+            .distinctBy { it.id }
+        val shownIds = threads.mapTo(HashSet()) { it.id }
+        val ids = data.thread_id_list.filter { it !in shownIds }
+        val pageHasMore = data.page?.has_more == 1
+        val shown = cursor.shown + threads.size
+        val next = when {
+            // Hot threads go by page alone
+            tab != ForumTab.Hot && ids.isNotEmpty() -> ForumCursor.FrsThreads(cursor.page, ids, pageHasMore, shown)
+            pageHasMore -> ForumCursor.FrsPage(cursor.page + 1, shown)
+            else -> null
+        }
+        return ForumThreadsPage(
+            threads = Page(threads, next),
+            forum = if (cursor.page == 1) data.toForumDetail()?.withGuestFollowState() else null,
+            tbs = data.anti?.tbs?.takeIf { it.isNotEmpty() },
+        )
     }
 
     suspend fun like(forum: ForumDetail, tbs: String?): ForumDetail = withContext(io) {
@@ -224,14 +322,17 @@ class ForumRepository @Inject constructor(
     }
 
     /**
-     * Takes the authors from [users], since a thread's own author holds little more than the id,
-     * and drops live streams and, if the user hides them, videos.
+     * Threads as lists of the old kind give them: their authors taken from [users], since a
+     * thread's own author holds little more than the id, and live streams left out.
      */
-    private fun filter(threads: List<ThreadInfo>, users: List<User>): List<ThreadSummary> {
+    private fun List<ThreadInfo>.toSummaries(users: List<User>): List<ThreadSummary> = filter { it.ala_info == null }
+        .map { thread -> thread.copy(author = users.find { it.id == thread.authorId } ?: thread.author).toThreadSummary(emoticons) }
+
+    /** Leaves out threads with videos and Tieba's own events when the user hides them. */
+    private fun filter(threads: List<ThreadSummary>): List<ThreadSummary> {
         val hideVideos = videoFilter.hidesVideos()
-        return threads
-            .filter { it.ala_info == null && !(hideVideos && it.videoInfo != null) }
-            .map { thread -> thread.copy(author = users.find { it.id == thread.authorId } ?: thread.author).toThreadSummary(emoticons) }
+        val hideActivities = activityFilter.hidesActivities()
+        return threads.filter { !(hideVideos && it.video != null) && !(hideActivities && it.isActivity) }
     }
 
     private companion object {
@@ -240,12 +341,20 @@ class ForumRepository @Inject constructor(
     }
 }
 
-/** Hot threads come in the order the server picks; only the latest threads take the user's order. */
-private fun ForumTab.sortType(latestSortType: Int): Int? = when (this) {
-    ForumTab.Good -> ForumSort.REPLY_TIME
-    ForumTab.Hot -> null
-    else -> latestSortType
+/** The forum page's own tab for [this], by the ids and types it lists its tabs under. */
+private fun ForumTab.frsTab(): FrsTab? = when (this) {
+    ForumTab.Good -> FrsTab(GoodTabId, FrsTab.GoodType, "精华")
+    ForumTab.Latest -> FrsTab(LatestTabId, LatestTabType, "最新")
+    ForumTab.Hot -> FrsTab(HotTabId, HotTabType, "热门")
+    is ForumTab.Custom -> FrsTab(id, type, name, general = true)
 }
+
+private const val GoodTabId = 301
+private const val LatestTabId = 503
+private const val LatestTabType = 14
+private const val HotTabId = 1
+private const val HotTabType = 13
+private const val TopThreadsLayout = "frs_top_thread_card"
 
 private fun FrsPageResponseData.toForumDetail(): ForumDetail? {
     val forum = forum ?: return null

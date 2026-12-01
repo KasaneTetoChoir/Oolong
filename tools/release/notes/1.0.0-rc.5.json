@@ -1,0 +1,22 @@
+{
+  "zh": {
+    "改进": [
+      "按发布时间排序的吧打开更快",
+      "导入的数据导致无法启动时，自动恢复"
+    ],
+    "修复": [
+      "放置桌面小组件后，打开吧变慢",
+      "清除缓存后，安装更新时闪退"
+    ]
+  },
+  "en": {
+    "Improved": [
+      "Forums sorted by post time open faster",
+      "Imported data that stops the app from starting is rolled back"
+    ],
+    "Fixed": [
+      "Forums opened slowly with home screen widgets placed",
+      "Installing an update crashed after clearing the cache"
+    ]
+  }
+}

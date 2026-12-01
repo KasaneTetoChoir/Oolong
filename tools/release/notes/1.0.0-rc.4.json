@@ -1,0 +1,24 @@
+{
+  "zh": {
+    "改进": [
+      "打开吧更快",
+      "在吧和动态中看图时，也能跳到图片所在楼层",
+      "顶栏下方的模糊过渡更自然"
+    ],
+    "修复": [
+      "切换「倒序浏览」后，顶栏按钮周围出现方框",
+      "顶栏「倒序浏览」「只看楼主」与回复区的顺序相反"
+    ]
+  },
+  "en": {
+    "Improved": [
+      "Forums open faster",
+      "Pictures opened from a forum or the feed can take you to their floor",
+      "The blur under the top bar fades out more smoothly"
+    ],
+    "Fixed": [
+      "A box appeared around the thread bar's buttons after switching Newest first",
+      "The thread bar's Newest first and OP only were in the opposite order to the replies header"
+    ]
+  }
+}

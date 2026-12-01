@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -489,6 +490,9 @@ internal fun ThreadFilterSwitches(
             .graphicsLayer {
                 val fraction = shown()
                 alpha = fraction
+                // Faded part-way, an offscreen layer would cut the glass's shadow off square at
+                // the capsule's bounds
+                compositingStrategy = CompositingStrategy.ModulateAlpha
                 val scale = 0.8f + 0.2f * fraction
                 scaleX = scale
                 scaleY = scale
@@ -505,6 +509,16 @@ internal fun ThreadFilterSwitches(
         // Their glass answers presses on them as one piece
         CompositionLocalProvider(LocalPressedByGlass provides true) {
             BarSwitch(
+                checked = newestFirst,
+                enabled = visible,
+                label = stringResource(R.string.title_sort),
+                notice = stringResource(if (newestFirst) R.string.toast_oldest_first else R.string.toast_newest_first),
+                onToggle = { onEvent(ThreadEvent.ToggleSort) },
+            ) { on ->
+                val sortTint by animateColorAsState(if (on) pill else colors.textSecondary, Motion.snap(), label = "sortTint")
+                SortIcon(flipped = on, tint = sortTint)
+            }
+            BarSwitch(
                 checked = seeLz,
                 enabled = visible,
                 label = stringResource(R.string.title_see_lz),
@@ -518,16 +532,6 @@ internal fun ThreadFilterSwitches(
                     ToggleIcon(checked = on, on = LzIcon.BoxFill, off = LzIcon.Box, contentDescription = null, tint = boxTint)
                     Icon(LzIcon.Letters, contentDescription = null, tint = lettersTint)
                 }
-            }
-            BarSwitch(
-                checked = newestFirst,
-                enabled = visible,
-                label = stringResource(R.string.title_sort),
-                notice = stringResource(if (newestFirst) R.string.toast_oldest_first else R.string.toast_newest_first),
-                onToggle = { onEvent(ThreadEvent.ToggleSort) },
-            ) { on ->
-                val sortTint by animateColorAsState(if (on) pill else colors.textSecondary, Motion.snap(), label = "sortTint")
-                SortIcon(flipped = on, tint = sortTint)
             }
         }
     }
