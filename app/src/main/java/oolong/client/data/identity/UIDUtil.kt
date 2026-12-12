@@ -19,10 +19,18 @@ object UIDUtil {
     val androidId: String
         get() = getAndroidId("")
 
+    // Fixed for the app on this device and user, so it is asked of the system once
+    @Volatile
+    private var cachedAndroidId: String? = null
+
     @SuppressLint("HardwareIds")
     fun getAndroidId(defaultValue: String): String {
-        val androidId =
+        cachedAndroidId?.let { return it }
+        // The settings provider can refuse while the user's storage is locked ("User key invalid")
+        val androidId = runCatching {
             Settings.Secure.getString(INSTANCE.contentResolver, Settings.Secure.ANDROID_ID)
+        }.getOrNull()
+        if (androidId != null) cachedAndroidId = androidId
         return androidId ?: defaultValue
     }
 

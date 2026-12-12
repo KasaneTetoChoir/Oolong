@@ -53,11 +53,13 @@ import oolong.client.ui.components.AuthorName
 import oolong.client.ui.components.ErrorScreen
 import oolong.client.ui.components.FeedCard
 import oolong.client.ui.components.KeepTopThroughRefresh
+import oolong.client.ui.components.ListInLayout
 import oolong.client.ui.components.LoadMoreEffect
 import oolong.client.ui.components.MetaText
 import oolong.client.ui.components.PbContentText
 import oolong.client.ui.components.ThreadAgreeBtn
 import oolong.client.ui.components.UserHeader
+import oolong.client.ui.components.listInLayout
 import oolong.client.ui.components.loadMoreFooter
 import oolong.client.ui.components.relativeTime
 import oolong.client.ui.components.rememberTextLinkActions
@@ -258,7 +260,8 @@ private fun <T> LikesList(
     val error = (list.refresh as? LoadStatus.Error)?.error
     val lazyListState = rememberLazyListState()
     LoadMoreEffect(lazyListState, enabled = list.hasMore && list.append == LoadStatus.Idle, onLoadMore = onLoadMore)
-    KeepTopThroughRefresh(lazyListState, refreshing)
+    val listInLayout = remember { ListInLayout() }
+    KeepTopThroughRefresh(lazyListState, refreshing, listInLayout)
     StateScreen(
         isEmpty = list.items.isEmpty(),
         isError = error != null,
@@ -276,7 +279,7 @@ private fun <T> LikesList(
             indicatorTop = contentPadding.calculateTopPadding(),
             endPull = if (list.hasMore) EndPull.None else EndPull.Tease,
         ) {
-            MyLazyColumn(state = lazyListState, contentPadding = contentPadding) {
+            MyLazyColumn(state = lazyListState, contentPadding = contentPadding, modifier = Modifier.listInLayout(listInLayout)) {
                 items(list.items)
                 loadMoreFooter(list.append, list.hasMore, onLoadMore)
             }

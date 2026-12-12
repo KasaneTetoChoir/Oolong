@@ -8,6 +8,11 @@ const FRAME = /^(\s*)at ([^\s(]+)\.([^\s.(]+)\(([^)]*)\)(.*)$/;
 // "java.lang.X: message", "Caused by: a.b: message", "Exception in thread "main" a.b"
 const HEADER = /^(\s*)(Exception in thread "[^"]*" |Caused by: |Suppressed: )?([A-Za-z_$][\w$]*(?:\.[\w$]+)*)(?:(: )(.*))?$/;
 const CLASS_NAME = /^[A-Za-z_$][\w$]*(?:\.[\w$]+)*$/;
+// "  Layout class: a.b what it is", a class the app names in a note after the trace
+const NAMED_CLASS = /^(\s*Layout class: )([A-Za-z_$][\w$]*(?:\.[\w$]+)*)(.*)$/;
+// "Measure failures before this: 2": what follows, to the end, is the exceptions the app noted
+// before the crash, indented; retraced like the rest, but not part of the crash
+const NOTE_START = /^Measure failures before this: \d+$/;
 
 /**
  * Retraces [text]. [lookup](class, method) gives the record of an obfuscated class name, or null
@@ -30,7 +35,18 @@ export async function retrace(text, lookup) {
     // An outline frame's position, to place the frame that called it
     let outline = null;
 
+    // Past NOTE_START: exceptions and frames still retraced, but kept out of [exceptions]
+    let inNote = false;
+
     for (const line of text.split("\n")) {
+        if (!inNote && NOTE_START.test(line)) {
+            inNote = true;
+            current = { exception: null, cause: false, frames: [] };
+            thrown = null;
+            outline = null;
+            out.push(line);
+            continue;
+        }
         const frame = FRAME.exec(line);
         if (frame) {
             const [, indent, cls, method, inside, rest] = frame;
@@ -53,7 +69,21 @@ export async function retrace(text, lookup) {
             continue;
         }
         outline = null;
+        const named = NAMED_CLASS.exec(line);
+        if (named) {
+            const record = await get(named[2]);
+            out.push(`${named[1]}${record ? record.n : named[2]}${named[3]}`);
+            thrown = null;
+            continue;
+        }
+        // An exception starts its line unless it is a cause or a suppressed one: an indented
+        // "pid: 123", as an ANR's event log has, is a field whose name may be an obfuscated class
         const header = HEADER.exec(line);
+        if (header && header[1] && !header[2] && !inNote) {
+            thrown = null;
+            out.push(line);
+            continue;
+        }
         // A name without a package is taken for an exception only when the mapping has it
         const record = header && (await get(header[3]));
         if (header && (record || header[3].includes("."))) {
@@ -66,7 +96,7 @@ export async function retrace(text, lookup) {
             }
             out.push(`${indent}${lead}${name}${colon}${text ?? ""}`);
             current = { exception: name, cause: lead.startsWith("Caused"), frames: [] };
-            exceptions.push(current);
+            if (!inNote) exceptions.push(current);
             thrown = name;
             continue;
         }

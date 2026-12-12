@@ -14,6 +14,14 @@ CREATE TABLE IF NOT EXISTS crash_quota (
     PRIMARY KEY (install, day)
 );
 
+-- The reports each install has sent, to take one sent again only once; kept 10 days
+CREATE TABLE IF NOT EXISTS crash_received (
+    install TEXT NOT NULL,
+    report TEXT NOT NULL,
+    received INTEGER NOT NULL,
+    PRIMARY KEY (install, report)
+);
+
 -- One row per problem
 CREATE TABLE IF NOT EXISTS crash_groups (
     id INTEGER PRIMARY KEY,

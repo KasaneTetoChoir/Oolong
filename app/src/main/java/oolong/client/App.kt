@@ -13,6 +13,8 @@ import android.webkit.WebView
 import androidx.annotation.Keep
 import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.runtime.Composer
+import androidx.compose.runtime.tooling.ComposeStackTraceMode
 import androidx.core.content.edit
 import androidx.core.content.pm.PackageInfoCompat
 import coil3.ImageLoader
@@ -73,6 +75,13 @@ class App : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         LegacyImport.settle(this)
         if (BuildConfig.DEBUG) RequestRecorder.attach(this)
+        // A crash while composing carries where in the UI it happened: by group key in release
+        // builds, which the mapping file turns back into functions and costs nothing until a crash,
+        // and from source information in debug builds, which are not minified. Crashes in measure
+        // and layout get it from source information only; StuckLayout covers the one seen there
+        Composer.setDiagnosticStackTraceMode(
+            if (BuildConfig.DEBUG) ComposeStackTraceMode.SourceInformation else ComposeStackTraceMode.GroupKeys,
+        )
         Incognito.follow(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             setWebViewPath(this)

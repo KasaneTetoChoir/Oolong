@@ -116,7 +116,8 @@ class ReplyViewModel @Inject constructor(
 
     fun dismissError() = _state.update { it.copy(error = null) }
 
-    fun addImages(uris: List<String>) = _state.update { it.copy(images = (it.images + uris).toImmutableList()) }
+    /** Adds the pictures not in the reply yet: picking one again leaves it where it was. */
+    fun addImages(uris: List<String>) = _state.update { it.copy(images = (it.images + uris).distinct().toImmutableList()) }
 
     fun removeImage(index: Int) = _state.update { state ->
         state.copy(images = state.images.filterIndexed { i, _ -> i != index }.toImmutableList())

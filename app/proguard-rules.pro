@@ -184,6 +184,21 @@
 -dontwarn org.openjsse.javax.net.ssl.SSLSocket
 -dontwarn org.openjsse.net.ssl.OpenJSSE
 
+# Fields StuckLayout reads to name the node a "layout state is not idle" crash is about.
+# Names only: the fields are still optimised as before
+-keepclassmembernames class androidx.compose.ui.node.LayoutNode {
+    androidx.compose.ui.node.LayoutNodeLayoutDelegate layoutDelegate;
+    androidx.compose.ui.node.MutableVectorWithMutationTracking _foldedChildren;
+    androidx.compose.ui.layout.MeasurePolicy measurePolicy;
+    androidx.compose.ui.Modifier _modifier;
+}
+-keepclassmembernames class androidx.compose.ui.node.LayoutNodeLayoutDelegate {
+    androidx.compose.ui.node.LayoutNode$LayoutState layoutState;
+}
+-keepclassmembernames class androidx.compose.ui.node.MutableVectorWithMutationTracking {
+    androidx.compose.runtime.collection.MutableVector vector;
+}
+
 # Compose Runtime Tracing
 -assumenosideeffects public class androidx.compose.runtime.ComposerKt {
    boolean isTraceInProgress();

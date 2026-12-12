@@ -13,6 +13,7 @@ class NormalizeForMatchingTest {
             "ｈｔｔｐ：／／ｅｘａｍｐｌｅ．ｃｏｍ", "ÀÉÎ", "Straße", "İ", "ǅ", "　全角空格",
         )
         samples.forEach { assertEquals(slowNormalizeForMatching(it), normalizeForMatching(it), it) }
+        samples.forEach { assertEquals(slowNormalizeForMatching(it, keepEmoji = true), normalizeForMatching(it, keepEmoji = true), it) }
 
         // Random text from the ranges the quick way takes, mixed with a few it doesn't
         val pools = listOf(' '..'~', '一'..'乀', 'ぁ'..'ゖ', 'ァ'..'ヾ', '！'..'～', '‐'..'‧', '　'..'】')
@@ -25,6 +26,7 @@ class NormalizeForMatchingTest {
                 }
             }
             assertEquals(slowNormalizeForMatching(text), normalizeForMatching(text), text)
+            assertEquals(slowNormalizeForMatching(text, keepEmoji = true), normalizeForMatching(text, keepEmoji = true), text)
         }
     }
 }

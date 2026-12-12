@@ -50,6 +50,24 @@ class BlockRulesTest {
     }
 
     @Test
+    fun `a keyword with emoji needs the emoji, one without them matches across them`() {
+        val rules = blockRulesOf(listOf(keyword("🐔你太美"), keyword("剧透", "广告")))
+
+        assertTrue(rules.blocks(someone, "🐔 你太美"))
+        assertFalse(rules.blocks(someone, "你太美"))
+        assertFalse(rules.blocks(someone, "🐶你太美"))
+        assertTrue(rules.blocks(someone, "剧😀透 广🙂告"))
+
+        val mixed = blockRulesOf(listOf(keyword("😅", "剧透")))
+        assertTrue(mixed.blocks(someone, "剧-透😅"))
+        assertFalse(mixed.blocks(someone, "剧透"))
+
+        val names = blockRulesOf(listOf(rule(Condition.AuthorName(Pattern.Words(listOf("🌸"))))))
+        assertTrue(names.matches(item(author = someone.copy(name = "小🌸"))))
+        assertFalse(names.matches(item(author = someone.copy(name = "小花"))))
+    }
+
+    @Test
     fun `a regex rule matches its pattern and a broken pattern matches nothing`() {
         val rules = blockRulesOf(listOf(keyword("互关|互粉", regex = true)))
 

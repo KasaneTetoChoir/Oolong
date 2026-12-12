@@ -15,6 +15,7 @@ import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -179,15 +181,52 @@ private fun LazyListState.distanceToEnd(): Float {
 }
 
 /**
+ * Whether a list is in the layout. A page set aside, as one under the page in view, can go on
+ * composing while its list is out of the layout; a scroll its state is asked for then reaches for
+ * that layout and throws. Put [listInLayout] on the list, and ask for scrolls only while [value] holds.
+ */
+@Stable
+class ListInLayout {
+    var value by mutableStateOf(false)
+        internal set
+}
+
+fun Modifier.listInLayout(state: ListInLayout): Modifier = this then ListInLayoutElement(state)
+
+private data class ListInLayoutElement(val state: ListInLayout) : ModifierNodeElement<ListInLayoutNode>() {
+    override fun create() = ListInLayoutNode(state)
+
+    override fun update(node: ListInLayoutNode) {
+        node.state.value = false
+        node.state = state
+        state.value = node.isAttached
+    }
+}
+
+private class ListInLayoutNode(var state: ListInLayout) : Modifier.Node() {
+    override fun onAttach() {
+        state.value = true
+    }
+
+    override fun onDetach() {
+        state.value = false
+    }
+}
+
+/**
  * Keeps a list at its top through a refresh begun there. New items arrive in front of the first
  * one, which the list keeps in view by its key, leaving them out of sight above it; the list goes
- * back to its top in the frame they arrive instead.
+ * back to its top in the frame they arrive instead, or once it is back in the layout ([inLayout]).
  */
 @Composable
-fun KeepTopThroughRefresh(state: LazyListState, refreshing: Boolean) {
+fun KeepTopThroughRefresh(state: LazyListState, refreshing: Boolean, inLayout: ListInLayout) {
     var wasRefreshing by remember { mutableStateOf(refreshing) }
     var fromTop by remember { mutableStateOf(false) }
+    // Read here, so that the list coming back into the layout composes this again, and read again
+    // in the effect, which runs after the changes that may have just taken the list out
+    inLayout.value
     SideEffect {
+        if (!inLayout.value) return@SideEffect
         if (refreshing && !wasRefreshing) fromTop = state.firstVisibleItemIndex == 0
         if (!refreshing && wasRefreshing && fromTop) state.requestScrollToItem(0)
         wasRefreshing = refreshing

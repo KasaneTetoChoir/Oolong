@@ -91,3 +91,45 @@ test("treats an object's own property names as method names", async () => {
     const { text } = await retrace("java.lang.Error\n\tat qy.constructor(SourceFile:1)", (name) => classes.get(name));
     assert.match(text, /\.constructor\(/);
 });
+
+test("names the classes a note after the trace lists, without taking them for exceptions", async () => {
+    const lookup = (name) => (name === "a.b" ? { n: "oolong.client.ui.Foo", m: Object.create(null) } : null);
+    const note = "java.lang.IllegalStateException: x\n\tat c.d(SourceFile:1)\nLayout nodes not idle: 1\n  depth 3: Measuring (0)\n    Layout class: a.b policy\n    Layout class: z.y";
+    const { text, exceptions } = await retrace(note, lookup);
+    assert.match(text, /^ {4}Layout class: oolong\.client\.ui\.Foo policy$/m);
+    assert.match(text, /^ {4}Layout class: z\.y$/m);
+    assert.equal(exceptions.length, 1);
+    const wanted = await wantedKeys(note);
+    assert.ok(wanted.includes("a.b") && wanted.includes("z.y"));
+});
+
+test("leaves an ANR's indented fields alone, though their names are obfuscated classes", async () => {
+    const lookup = (name) => (name === "pid" ? { n: "oolong.client.Foo", m: Object.create(null) } : null);
+    const log = "events <\n  anr <\n    pid: 26899\n    process: \"\"\n  >\n>\n\tSuppressed: pid: x\n\t\tat c.d(SourceFile:1)";
+    const { text, exceptions } = await retrace(log, lookup);
+    assert.match(text, /^ {4}pid: 26899$/m);
+    assert.match(text, /^\tSuppressed: oolong\.client\.Foo: x$/m);
+    assert.deepEqual(exceptions.map((e) => e.exception), ["oolong.client.Foo"]);
+    assert.ok(!(await wantedKeys("    pid: 26899")).includes("pid"));
+});
+
+test("retraces the measure failures noted after a crash, keeping them out of the crash's exceptions", async () => {
+    const lookup = (name) => ({ a: { n: "oolong.client.Foo", m: Object.create(null) }, b: { n: "oolong.client.Bar", m: Object.create(null) } })[name] ?? null;
+    const crash = [
+        "java.lang.IllegalStateException: layout state is not idle before measure starts",
+        "\tat c.d(SourceFile:1)",
+        "Layout nodes not idle: 1",
+        "  depth 3: LookaheadMeasuring (1)",
+        "Measure failures before this: 1",
+        "  12 ms before:",
+        "    b: boom",
+        "    \tat a.e(SourceFile:2)",
+        "    Caused by: java.lang.Error",
+        "    \tat a.f(SourceFile:3)",
+    ].join("\n");
+    const { text, exceptions } = await retrace(crash, lookup);
+    assert.match(text, /^ {4}oolong\.client\.Bar: boom$/m);
+    assert.match(text, /^ {4}\tat oolong\.client\.Foo\.e\(/m);
+    assert.deepEqual(exceptions.map((e) => e.exception), ["java.lang.IllegalStateException"]);
+    assert.equal(exceptions[0].frames.length, 1);
+});

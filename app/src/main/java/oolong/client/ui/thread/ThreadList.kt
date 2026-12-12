@@ -35,6 +35,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -194,6 +195,9 @@ private fun ThreadPosts(
     )
     val viewerId = state.viewer.user?.id
     val photoViewData = rememberPhotoViewData(state)
+    // Floors scroll the list in the list's scope, not their own: a floor the scroll takes off the
+    // list would otherwise cancel it partway through measuring the list
+    val listScope = rememberCoroutineScope()
 
     // Until the first page of replies is in, the end of the list says how that load is going
     val firstLoad = posts.items.isEmpty() && (loadingFirstTime || error != null)
@@ -237,6 +241,7 @@ private fun ThreadPosts(
                         options = options,
                         onEvent = onEvent,
                         listState = listState,
+                        listScope = listScope,
                         key = "$POST_KEY_PREFIX${item.post.id}",
                         stickBelow = chromeEnd,
                         startsRule = index == 0,

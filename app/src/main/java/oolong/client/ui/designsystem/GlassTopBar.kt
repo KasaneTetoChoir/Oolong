@@ -284,7 +284,9 @@ fun GlassTopBar(
         val hidden = ((foreground.height - statusBar.getTop(this)) * hiddenFraction()).roundToInt()
         // The edge reaches a little past the bar, over the content, so the blur comes in before
         // the bar's edge instead of ending in a line there. It shows only once content is under it.
-        val extend = if (classic) 0 else TopBarEdgeExtend.roundToPx()
+        // Hiding, it draws back with the rows, so only the status bar is left on glass, as on a
+        // page without a bar; pinned rows keep it, to fade out below them
+        val extend = if (classic) 0 else (TopBarEdgeExtend.toPx() * (if (pinned == null) 1f - hiddenFraction() else 1f)).roundToInt()
         val offset = pinnedOffset().coerceAtLeast(0)
         val uncovered = minOf(offset, pinned?.height ?: 0)
         val background = measurables.first { it.layoutId == TopBarLayer.Background }

@@ -183,12 +183,12 @@ fun blockRulesOf(
         listOfNotNull(options.lowLevel?.let { BlockRule(id = LowLevelRuleId, condition = Condition.LevelBelow(it)) })
     if (active.isEmpty()) return NoBlockRules
     // Every rule's keywords are looked for together, in one pass over each text
-    val words = LinkedHashMap<String, Int>()
+    val words = Keywords()
     val (exceptions, blocks) = active.map { CompiledRule(it, words) }.partition { it.rule.action == BlockRule.Action.Allow }
-    val finder = WordFinder(words.keys.toList())
+    val finders = words.finders()
     return BlockRules { item ->
         // Whatever rules look at is worked out once for all of them
-        val subject = Subject(item, finder)
+        val subject = Subject(item, finders)
         if (exceptions.any { it.matches(subject) }) return@BlockRules null
         val rule = blocks.firstOrNull { it.matches(subject) }?.rule ?: return@BlockRules null
         onHit(rule, item)
@@ -210,15 +210,30 @@ private object NoBlockRules : BlockRules {
     override fun check(item: Blockable): BlockVerdict? = null
 }
 
+/**
+ * The rules' keywords, each with the number [WordFinder] gives it. Keywords with emoji are kept
+ * apart: they are looked for in text that keeps its emoji, while the rest still match across any
+ * emoji put between their characters.
+ */
+private class Keywords {
+    private val plain = LinkedHashMap<String, Int>()
+    private val withEmoji = LinkedHashMap<String, Int>()
+
+    /** The number of [word], normalized for matching, among those [emoji] says. */
+    fun id(word: String, emoji: Boolean): Int = (if (emoji) withEmoji else plain).let { words -> words.getOrPut(word) { words.size } }
+
+    /** Finders for the plain keywords and for those with emoji, in that order. */
+    fun finders() = listOf(WordFinder(plain.keys.toList()), WordFinder(withEmoji.keys.toList()))
+}
+
 /** An item with what tests compare, each worked out when first needed. */
-private class Subject(val item: Blockable, private val finder: WordFinder) {
-    private val normalized = arrayOfNulls<String>(TextField.entries.size)
-    private val found = arrayOfNulls<BitSet>(TextField.entries.size)
+private class Subject(val item: Blockable, private val finders: List<WordFinder>) {
+    private val normalized = arrayOfNulls<String>(TextField.entries.size * 2)
+    private val found = arrayOfNulls<BitSet>(TextField.entries.size * 2)
     private val both by lazy(LazyThreadSafetyMode.NONE) { item.title + "\n" + item.content }
     val names by lazy(LazyThreadSafetyMode.NONE) {
         listOf(item.author.name, item.author.nameShow).filter { it.isNotBlank() }.distinct()
     }
-    val normalizedNames by lazy(LazyThreadSafetyMode.NONE) { names.map(::normalizeForMatching) }
 
     fun text(field: TextField): String = when (field) {
         TextField.Both -> both
@@ -226,12 +241,19 @@ private class Subject(val item: Blockable, private val finder: WordFinder) {
         TextField.Body -> item.content
     }
 
-    /** [text] as keywords are matched against it. */
-    fun words(field: TextField): String =
-        normalized[field.ordinal] ?: normalizeForMatching(text(field)).also { normalized[field.ordinal] = it }
+    /** [text] as keywords are matched against it, with its emoji kept when [emoji] says. */
+    fun words(field: TextField, emoji: Boolean = false): String {
+        val slot = slot(field, emoji)
+        return normalized[slot] ?: normalizeForMatching(text(field), emoji).also { normalized[slot] = it }
+    }
 
-    /** The numbers of the rules' keywords that [field] contains. */
-    fun found(field: TextField): BitSet = found[field.ordinal] ?: finder.find(words(field)).also { found[field.ordinal] = it }
+    /** The numbers of the rules' keywords, plain or with emoji as [emoji] says, that [field] contains. */
+    fun found(field: TextField, emoji: Boolean): BitSet {
+        val slot = slot(field, emoji)
+        return found[slot] ?: finders[if (emoji) 1 else 0].find(words(field, emoji)).also { found[slot] = it }
+    }
+
+    private fun slot(field: TextField, emoji: Boolean) = field.ordinal * 2 + (if (emoji) 1 else 0)
 }
 
 private typealias Test = (Subject) -> Boolean
@@ -248,7 +270,7 @@ private const val CostWords = 1
 /** Running a pattern over the text. */
 private const val CostPattern = 2
 
-private class CompiledRule(val rule: BlockRule, words: MutableMap<String, Int>) {
+private class CompiledRule(val rule: BlockRule, words: Keywords) {
     // A test that can't be judged, such as a broken pattern, leaves the whole rule doing nothing:
     // turned around, it would otherwise match everything
     private val test: Test = compile(rule.condition, words)?.test ?: { false }
@@ -269,7 +291,7 @@ private class CompiledRule(val rule: BlockRule, words: MutableMap<String, Int>) 
  * [condition] as a test, or null when it can't be judged. Tests joined together run the cheap ones
  * first: which runs first changes nothing but how soon the answer is known.
  */
-private fun compile(condition: Condition, words: MutableMap<String, Int>): Compiled? = when (condition) {
+private fun compile(condition: Condition, words: Keywords): Compiled? = when (condition) {
     is Condition.AllOf -> condition.conditions.map { compile(it, words) ?: return null }.sortedBy { it.cost }
         .takeIf { it.isNotEmpty() }
         ?.let { parts -> Compiled({ subject -> parts.all { it.test(subject) } }, parts.maxOf { it.cost }) }
@@ -283,11 +305,13 @@ private fun compile(condition: Condition, words: MutableMap<String, Int>): Compi
             Compiled({ subject -> regex.containsMatchIn(subject.text(condition.field)) }, CostPattern)
         }
         // By the numbers [WordFinder] gives its words
-        is BlockRule.Pattern.Words -> wordsOf(pattern)?.map { word -> words.getOrPut(word) { words.size } }?.let { ids ->
+        is BlockRule.Pattern.Words -> wordsOf(pattern)?.let { wanted ->
+            val plain = wanted.filterNot { it.emoji }.map { words.id(it.text, emoji = false) }
+            val withEmoji = wanted.filter { it.emoji }.map { words.id(it.text, emoji = true) }
             Compiled(
                 { subject ->
-                    val found = subject.found(condition.field)
-                    ids.all(found::get)
+                    (plain.isEmpty() || subject.found(condition.field, emoji = false).let { found -> plain.all(found::get) }) &&
+                        (withEmoji.isEmpty() || subject.found(condition.field, emoji = true).let { found -> withEmoji.all(found::get) })
                 },
                 CostWords,
             )
@@ -311,7 +335,7 @@ private fun compile(condition: Condition, words: MutableMap<String, Int>): Compi
             Compiled({ subject -> subject.names.any { regex.containsMatchIn(it) } }, CostPattern)
         }
         is BlockRule.Pattern.Words -> wordsOf(pattern)?.let { wanted ->
-            Compiled({ subject -> subject.normalizedNames.any { name -> wanted.all { it in name } } }, CostWords)
+            Compiled({ subject -> subject.names.any { name -> wanted.all { it in name } } }, CostWords)
         }
     }
     is Condition.LevelBelow -> condition.level.takeIf { it > 0 }?.let { level -> cheap { subject -> subject.item.author.level in 1 until level } }
@@ -338,15 +362,24 @@ private fun cheap(test: Test) = Compiled(test, CostCheap)
 private fun regexOf(pattern: BlockRule.Pattern.Regex): Regex? =
     pattern.pattern.takeIf { it.isNotEmpty() }?.let { runCatching { Regex(it, RegexOption.IGNORE_CASE) }.getOrNull() }
 
-private fun wordsOf(pattern: BlockRule.Pattern.Words): List<String>? =
-    pattern.words.map(::normalizeForMatching).filter { it.isNotEmpty() }.takeIf { it.isNotEmpty() }
+/** A keyword as text is matched against it; [emoji] when it has emoji, which the text then keeps too. */
+private class Keyword(val text: String, val emoji: Boolean)
+
+/** Whether [name] contains [keyword], matched the same way as text. */
+private operator fun String.contains(keyword: Keyword): Boolean = keyword.text in normalizeForMatching(this, keyword.emoji)
+
+private fun wordsOf(pattern: BlockRule.Pattern.Words): List<Keyword>? = pattern.words
+    .map { word ->
+        val withEmoji = normalizeForMatching(word, keepEmoji = true)
+        if (withEmoji.hasEmoji()) Keyword(withEmoji, emoji = true) else Keyword(normalizeForMatching(word), emoji = false)
+    }
+    .filter { it.text.isNotEmpty() }
+    .takeIf { it.isNotEmpty() }
 
 /** A test of a name against [pattern]. */
 private fun namePattern(pattern: BlockRule.Pattern): ((String) -> Boolean)? = when (pattern) {
     is BlockRule.Pattern.Regex -> regexOf(pattern)?.let { regex -> { name -> regex.containsMatchIn(name) } }
-    is BlockRule.Pattern.Words -> wordsOf(pattern)?.let { words ->
-        { name -> normalizeForMatching(name).let { normalized -> words.all { it in normalized } } }
-    }
+    is BlockRule.Pattern.Words -> wordsOf(pattern)?.let { words -> { name -> words.all { it in name } } }
 }
 
 private fun BlockRule.Scope.covers(place: BlockPlace) = when (this) {
@@ -384,14 +417,15 @@ private fun String.hasEmoji(): Boolean {
 /**
  * [text] as keywords are matched against it: full-width forms made plain, case folded, and
  * spaces, punctuation and symbols dropped, so "剧 透" and "ＡＢＣ" match "剧透" and "abc".
+ * [keepEmoji] keeps emoji and other pictographs, for keywords that have them.
  */
-fun normalizeForMatching(text: String): String {
+fun normalizeForMatching(text: String, keepEmoji: Boolean = false): String {
     // Most posts hold only characters that normalizing leaves as they are, or maps by a fixed
-    // offset, which is far quicker to do by hand
+    // offset, which is far quicker to do by hand; none of them is a pictograph
     val out = CharArray(text.length)
     var length = 0
     for (c in text) {
-        if (!isPlain(c)) return slowNormalizeForMatching(text)
+        if (!isPlain(c)) return slowNormalizeForMatching(text, keepEmoji)
         val char = if (c in '\uFF01'..'\uFF5E') c - FullWidthOffset else c
         if (char in 'A'..'Z') {
             out[length++] = char + ('a' - 'A')
@@ -403,13 +437,13 @@ fun normalizeForMatching(text: String): String {
 }
 
 /** [normalizeForMatching] the long way, for any text. */
-internal fun slowNormalizeForMatching(text: String): String {
+internal fun slowNormalizeForMatching(text: String, keepEmoji: Boolean = false): String {
     val plain = Normalizer.normalize(text, Normalizer.Form.NFKC).lowercase()
     return buildString(plain.length) {
         var i = 0
         while (i < plain.length) {
             val code = plain.codePointAt(i)
-            if (Character.isLetterOrDigit(code)) appendCodePoint(code)
+            if (Character.isLetterOrDigit(code) || (keepEmoji && Character.getType(code) == Character.OTHER_SYMBOL.toInt())) appendCodePoint(code)
             i += Character.charCount(code)
         }
     }

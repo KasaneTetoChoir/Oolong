@@ -38,6 +38,12 @@ export function groupOf(kind, exceptions, trace) {
         const line = first.replace(/0x[0-9a-f]+|\b[0-9a-f]{8,}\b/gi, "").trim().slice(0, 200);
         return { key: `native\n${line}`, title: line || "原生崩溃" };
     }
+    // An ANR whose threads the system failed to dump has only lines that look like exception
+    // headers, so it goes by its subject, without the window's id
+    if (kind === "anr" && exceptions.every((e) => e.frames.length === 0)) {
+        const first = trace.trim().split("\n")[0].replace(/\(\b[0-9a-f]{6,}\b /, "(").slice(0, 200);
+        return { key: `anr\n${first}`, title: first || kind };
+    }
     if (exceptions.length === 0) return { key: `${kind}\n${trace.trim().split("\n")[0]}`, title: trace.trim().split("\n")[0] || kind };
     // The innermost cause is where it went wrong
     const root = exceptions[exceptions.length - 1];

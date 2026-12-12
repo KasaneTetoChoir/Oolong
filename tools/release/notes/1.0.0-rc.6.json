@@ -1,0 +1,20 @@
+{
+  "zh": {
+    "改进": [
+      "提升稳定性"
+    ],
+    "修复": [
+      "刷新推荐页时闪退",
+      "吧的帖子列表顶部固定出现一条带「头条」的帖子"
+    ]
+  },
+  "en": {
+    "Improved": [
+      "Better stability"
+    ],
+    "Fixed": [
+      "Refreshing the recommended feed crashed the app",
+      "Forums showed a thread tagged Headline fixed at the top"
+    ]
+  }
+}

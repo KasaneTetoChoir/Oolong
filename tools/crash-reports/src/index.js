@@ -26,6 +26,8 @@ const SHARDS_PER_RUN = 24;
 const FILED_PER_RUN = 50;
 const MAX_BODY = 64 * 1024;
 const REPORTS_PER_INSTALL_PER_DAY = 20;
+// The app tries a report again for a week; what came is remembered a little longer
+const RECEIVED_KEPT = 10 * 86_400_000;
 // Past this many waiting reports, new ones are turned away until the backlog clears
 const INBOX_LIMIT = 5000;
 const SAMPLES_PER_GROUP = 20;
@@ -53,6 +55,16 @@ export default {
             report = parseReport(JSON.parse(text));
         } catch {
             return new Response("bad report", { status: 400 });
+        }
+
+        // A report sent again, as when the app missed the answer to the first send, is taken
+        // without being kept twice
+        const once = await onceKey(report);
+        if (once) {
+            const fresh = await env.DB.prepare("INSERT OR IGNORE INTO crash_received (install, report, received) VALUES (?, ?, ?)")
+                .bind(report.install, once, Date.now())
+                .run();
+            if (fresh.meta.changes === 0) return new Response(null, { status: 202 });
         }
 
         const day = new Date().toISOString().slice(0, 10);
@@ -96,6 +108,17 @@ async function heartbeat(request, env) {
     const rate = Math.min(1, Math.max(0.01, Number(env.STATS_RATE ?? 1) || 1));
     await env.DB.batch(recordHeartbeat(env.DB, beat, Date.now(), rate));
     return new Response(JSON.stringify({ rate }), { headers: { "content-type": "application/json" } });
+}
+
+/**
+ * What tells one of an install's reports from another, or null when nothing does: the time the app
+ * kept it, or for a freeze sent by an app that gave no time, its dump, which holds when it was taken.
+ * A crash's trace alone would also match the same crash coming again.
+ */
+async function onceKey(report) {
+    if (report.time !== null) return `${report.kind} ${report.time}`;
+    if (report.kind === "anr") return `anr ${await digest(report.trace)}`;
+    return null;
 }
 
 /** The fields of a report the app sends, checked; throws when one is missing or malformed. */
@@ -296,6 +319,7 @@ async function expire(env) {
     const now = Date.now();
     const today = new Date(now).toISOString().slice(0, 10);
     await env.DB.prepare("DELETE FROM crash_quota WHERE day < ?").bind(today).run();
+    await env.DB.prepare("DELETE FROM crash_received WHERE received < ?").bind(now - RECEIVED_KEPT).run();
 
     const since = new Date(now - DAYS * 86_400_000).toISOString().slice(0, 10);
     const { results } = await env.DB.prepare("SELECT DISTINCT version FROM crash_counts WHERE day >= ?").bind(since).all();

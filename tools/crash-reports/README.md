@@ -29,9 +29,11 @@ Commands below run from this directory.
 | `kind` | `crash`, `anr` or `native` |
 | `trace` | The obfuscated stack trace; for an ANR, the main thread |
 | `install` | A random id the app makes once, to count the installs a problem reaches |
-| `time`, `sdk`, `device`, `rom`, `page`, `thread` | Optional |
+| `time` | When the app kept the report, in ms; tells a report sent again from a new one |
+| `sdk`, `device`, `rom`, `page`, `thread` | Optional |
 
-It answers 202 once the report is kept, 400 for a malformed one, 429 past 20 reports from one
+A report an install has sent before, by `time` or, for an ANR without it, by its trace, is answered
+202 and not kept again. It answers 202 once the report is kept, 400 for a malformed one, 429 past 20 reports from one
 install in a day, and 503 while 5,000 wait to be filed.
 
 Every minute the scheduled run files waiting reports. A trace seen before in the same build goes

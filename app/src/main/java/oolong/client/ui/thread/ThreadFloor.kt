@@ -87,6 +87,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import oolong.client.R
 import oolong.client.media.ImageUtil
@@ -193,6 +194,8 @@ private val StickyEndGap = 40.dp
  * bar, so it stays clear whose floor is being read, until the end of the floor pushes them away.
  *
  * @param listState the list the floor is in, to keep the avatar in view
+ * @param listScope a scope that lives as long as that list, to scroll it in; the floor's own
+ * scope ends when the floor leaves the list, which can happen in the middle of the scroll
  * @param key the floor's key in that list
  * @param stickBelow where the visible top chrome ends, in pixels from the end of the list's top
  * padding, for the avatar to stick below
@@ -205,6 +208,7 @@ fun ThreadFloor(
     onEvent: (ThreadEvent) -> Unit,
     listState: LazyListState,
     key: Any,
+    listScope: CoroutineScope? = null,
     modifier: Modifier = Modifier,
     stickBelow: () -> Int = { 0 },
     startsRule: Boolean = false,
@@ -231,7 +235,8 @@ fun ThreadFloor(
     var badgeHeight by remember { mutableIntStateOf(0) }
     // Where the replies sit, for the branches to reach them, by reply id
     var floorCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    val coroutineScope = rememberCoroutineScope()
+    val ownScope = rememberCoroutineScope()
+    val coroutineScope = listScope ?: ownScope
     val branches = remember { mutableStateMapOf<Long, LayoutCoordinates>() }
     val replyCenter = replyLineCenter()
     val hasReplies = post.subPostCount > 0 && post.subPosts.isNotEmpty()

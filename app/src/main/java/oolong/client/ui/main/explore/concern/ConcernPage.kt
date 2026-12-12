@@ -11,6 +11,7 @@ import androidx.compose.material.ExperimentalMaterialApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -22,7 +23,9 @@ import oolong.client.ui.components.BlockableContent
 import oolong.client.ui.components.ErrorScreen
 import oolong.client.ui.components.FeedCard
 import oolong.client.ui.components.KeepTopThroughRefresh
+import oolong.client.ui.components.ListInLayout
 import oolong.client.ui.components.LoadMoreEffect
+import oolong.client.ui.components.listInLayout
 import oolong.client.ui.components.loadMoreFooter
 import oolong.client.ui.designsystem.Container
 import oolong.client.ui.designsystem.EndPull
@@ -73,7 +76,8 @@ fun ConcernScreen(
     ) {
         val lazyListState = rememberLazyListState()
         LoadMoreEffect(lazyListState, enabled = list.hasMore && list.append == LoadStatus.Idle, onLoadMore = onLoadMore)
-        KeepTopThroughRefresh(lazyListState, list.refresh == LoadStatus.Loading)
+        val listInLayout = remember { ListInLayout() }
+        KeepTopThroughRefresh(lazyListState, list.refresh == LoadStatus.Loading, listInLayout)
         PullRefresh(
             refreshing = list.refresh == LoadStatus.Loading,
             revealUnpulled = true,
@@ -85,7 +89,7 @@ fun ConcernScreen(
                 state = lazyListState,
                 contentPadding = contentPadding,
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().listInLayout(listInLayout),
             ) {
                 itemsIndexed(items = list.items, key = { _, item -> item.thread.id }) { index, item ->
                     Container {

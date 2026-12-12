@@ -44,6 +44,14 @@ test("names an ANR by its main thread", () => {
     assert.equal(title, "ANR · A.a");
 });
 
+test("names an ANR without thread dumps by its subject, whatever its other lines look like", () => {
+    const subject = (id) => `Subject: Input dispatching timed out (${id} oolong.client/oolong.client.MainActivity is not responding.)\nTimeout: 5000`;
+    const a = groupOf("anr", [], subject("59e3ced"));
+    const b = groupOf("anr", [{ exception: "kotlinx.serialization.internal.ShortArraySerializer", frames: [] }], subject("feb9cce"));
+    assert.equal(a.key, b.key);
+    assert.equal(b.title, "Subject: Input dispatching timed out (oolong.client/oolong.client.MainActivity is not responding.)");
+});
+
 test("groups a native crash by its first line without addresses", () => {
     const a = groupOf("native", [], "SIGSEGV in libhwui.so at 0x7f3a2c1000\n#00 pc 0x1234");
     const b = groupOf("native", [], "SIGSEGV in libhwui.so at 0x7f00000040\n#00 pc 0x9999");

@@ -1,0 +1,22 @@
+{
+  "zh": {
+    "改进": [
+      "顶栏收起后只留状态栏的模糊，看帖更沉浸",
+      "提升稳定性"
+    ],
+    "修复": [
+      "回复时再次选择已选的图片会闪退",
+      "含表情符号的屏蔽关键词会屏蔽只含其中文字的内容"
+    ]
+  },
+  "en": {
+    "Improved": [
+      "Once the top bar hides, only the status bar stays blurred, leaving more of the thread in view",
+      "Better stability"
+    ],
+    "Fixed": [
+      "Picking a picture already in a reply again crashed the app",
+      "A block keyword with emoji also blocked content with only its words"
+    ]
+  }
+}

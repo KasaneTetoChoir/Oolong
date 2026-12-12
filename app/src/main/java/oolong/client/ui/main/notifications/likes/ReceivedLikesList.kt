@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.pluralStringResource
@@ -38,8 +39,10 @@ import oolong.client.ui.components.AuthorName
 import oolong.client.ui.components.EmoticonText
 import oolong.client.ui.components.ErrorScreen
 import oolong.client.ui.components.KeepTopThroughRefresh
+import oolong.client.ui.components.ListInLayout
 import oolong.client.ui.components.LoadMoreEffect
 import oolong.client.ui.components.MetaText
+import oolong.client.ui.components.listInLayout
 import oolong.client.ui.components.loadMoreFooter
 import oolong.client.ui.components.relativeTime
 import oolong.client.ui.designsystem.Avatar
@@ -96,7 +99,8 @@ fun ReceivedLikesList(
     val error = (list.refresh as? LoadStatus.Error)?.error
     val lazyListState = rememberLazyListState()
     LoadMoreEffect(lazyListState, enabled = list.hasMore && list.append == LoadStatus.Idle, onLoadMore = onLoadMore)
-    KeepTopThroughRefresh(lazyListState, refreshing)
+    val listInLayout = remember { ListInLayout() }
+    KeepTopThroughRefresh(lazyListState, refreshing, listInLayout)
     StateScreen(
         isEmpty = list.items.isEmpty(),
         isError = error != null,
@@ -118,6 +122,7 @@ fun ReceivedLikesList(
             MyLazyColumn(
                 contentPadding = contentPadding.plus(PaddingValues(vertical = 4.dp)),
                 state = lazyListState,
+                modifier = Modifier.listInLayout(listInLayout),
             ) {
                 itemsIndexed(items = list.items, key = { _, group -> group.key }) { index, group ->
                     Container {

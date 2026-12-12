@@ -185,6 +185,15 @@ class FeedThreadMappingTest {
     }
 
     @Test
+    fun `the forum's hot discussion card is left out`() {
+        val feed = thread.feed!!
+        val byLog = thread.copy(feed = feed.copy(log_param = listOf(kv("card_type", "comment_live_card"))))
+        val byFacts = thread.copy(feed = feed.copy(business_info = feed.business_info + kv("card_type", "comment_live_card")))
+
+        assertEquals(emptyList<Any>(), listOf(byLog, byFacts).toThreadSummaries(emoticons))
+    }
+
+    @Test
     fun `Tieba's own events are marked as such`() {
         val feed = thread.feed!!
         val event = thread.copy(feed = feed.copy(business_info = feed.business_info + kv("thread_type", "41")))

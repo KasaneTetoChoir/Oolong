@@ -26,7 +26,7 @@ import oolong.core.network.protos.feed.VideoField
  */
 fun List<LayoutFactory>.toThreadSummaries(emoticons: EmoticonRegistry): List<ThreadSummary> = flatMap { entry ->
     when (entry.layout) {
-        FeedLayoutName -> listOfNotNull(entry.feed?.takeUnless { it.isAdvert() }?.let { feed -> feed.components.toThreadSummary(feed.business_info, emoticons) })
+        FeedLayoutName -> listOfNotNull(entry.feed?.takeUnless { it.isAdvert() || it.isHotDiscussion() }?.let { feed -> feed.components.toThreadSummary(feed.business_info, emoticons) })
         TopThreadsLayoutName -> entry.frs_top_thread_card?.components.orEmpty().mapNotNull { it.toTopThreadSummary(emoticons) }
         else -> emptyList()
     }
@@ -42,6 +42,13 @@ private fun FeedLayout.isAdvert(): Boolean {
     val threadType = business_info.firstOrNull { it.key == "thread_type" }?.value_?.toIntOrNull()
     return cardType in AdvertCards || cardType.endsWith("Ad") || cardType.endsWith("Adx") || threadType in PromotedThreadTypes
 }
+
+/**
+ * Whether a card is the forum's 「吧友热议」: one thread's latest replies, under a 头条 tag, which
+ * the server puts first in every sort. The thread itself also comes in the list where it belongs.
+ */
+private fun FeedLayout.isHotDiscussion(): Boolean =
+    (log_param + business_info).any { it.key == "card_type" && it.value_ == HotDiscussionCard }
 
 /** Whether the list has the forum's pinned threads, which only some of its answers carry. */
 fun List<LayoutFactory>.hasTopThreads(): Boolean = any { it.layout == TopThreadsLayoutName }
@@ -209,6 +216,7 @@ private fun VideoField.toThreadVideo() = ThreadVideo(
 
 private const val FeedLayoutName = "feed"
 private val AdvertCards = setOf("afd", "bear")
+private const val HotDiscussionCard = "comment_live_card"
 
 /** Promotions: a brand's event (76), goods offered in a thread (79), a game to book (80). */
 private val PromotedThreadTypes = setOf(76, 79, 80)

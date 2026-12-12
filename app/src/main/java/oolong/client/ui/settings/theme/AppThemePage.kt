@@ -679,7 +679,9 @@ private fun CustomColorDialog(customPrimaryColorDialogState: DialogState) {
                             onClick = {
                                 customPrimaryColor = Color(inputHexColor.toColorInt())
                                 useInput = false
-                            }
+                            },
+                            // Only a whole code is a colour: "#12" while typing isn't one yet
+                            enabled = "^#([0-9a-fA-F]{6})$".toRegex().matches(inputHexColor),
                         ) {
                             Icon(
                                 imageVector = Symbols.Check,

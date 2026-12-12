@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.unit.dp
+import oolong.client.diagnostics.recordMeasureFailures
 import java.util.WeakHashMap
 
 @Composable
@@ -38,7 +39,9 @@ fun MyLazyColumn(
 ) {
     LazyColumn(
         // A list laid out from the bottom has nothing to say about its top
+        // Outermost, so that what a measure of the list throws passes through it
         modifier = (if (reverseLayout) modifier else modifier.pageScroll(state))
+            .recordMeasureFailures()
             .pageShortcuts(list = state)
             .highFrameRateWhile(state.isScrollInProgress),
         state = state,
@@ -69,6 +72,7 @@ fun MyLazyVerticalGrid(
     LazyVerticalGrid(
         columns = columns,
         modifier = (if (reverseLayout) modifier else modifier.pageScroll(state))
+            .recordMeasureFailures()
             .highFrameRateWhile(state.isScrollInProgress),
         state = state,
         contentPadding = contentPadding,
