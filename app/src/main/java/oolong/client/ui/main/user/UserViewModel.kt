@@ -14,6 +14,7 @@ import oolong.client.R
 import oolong.client.arch.Actions
 import oolong.client.arch.MessageController
 import oolong.client.data.account.OwnProfileCache
+import oolong.client.data.draft.DraftRepository
 import oolong.client.data.history.HistoryRepository
 import oolong.client.data.store.ThreadStoreRepository
 import oolong.client.data.update.UpdateRepository
@@ -48,7 +49,11 @@ class UserViewModel @Inject constructor(
     private val threadStore: ThreadStoreRepository,
     history: HistoryRepository,
     updates: UpdateRepository,
+    drafts: DraftRepository,
 ) : ViewModel() {
+    /** How many drafts the account has. */
+    val draftCount: StateFlow<Int> = drafts.count.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
     private val loaded = MutableStateFlow(UserState())
     val state: StateFlow<UserState> = combine(loaded, history.threads(limit = 1), updates.available) { state, threads, release ->
         state.copy(lastThread = threads.firstOrNull(), updateAvailable = release != null)

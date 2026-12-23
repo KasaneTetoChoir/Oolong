@@ -70,7 +70,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -196,9 +199,14 @@ private fun Landing(stage: Stage, onStage: (Stage) -> Unit) {
         if (stage == Stage.Importing) return@LaunchedEffect
         state.enter(this, waitForSplash = true, quick = stage == Stage.Done)
     }
-    // The light holds still with motion reduced
+    // The light holds still with motion reduced or when paused
     val reduced = LocalReduceMotion.current
-    LaunchedEffect(reduced) { if (!reduced) state.aurora.drift() }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(reduced, lifecycle) {
+        if (!reduced) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { state.aurora.drift() }
+        }
+    }
 
     val text = ExtendedTheme.colors.text
     val textSecondary = ExtendedTheme.colors.textSecondary

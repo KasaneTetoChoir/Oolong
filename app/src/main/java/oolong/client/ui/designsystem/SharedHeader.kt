@@ -115,7 +115,7 @@ fun rememberSharedHeaderState(page: PageScrollState): SharedHeaderState = rememb
 fun Modifier.sharedHeaderPinned(state: SharedHeaderState): Modifier = onSizeChanged { state.pinnedHeight = it.height }
 
 /** The page of a [SharedHeaderPager] that content is on, which its list registers with. */
-private class SharedHeaderPage(val state: SharedHeaderState, val index: Int)
+private data class SharedHeaderPage(val state: SharedHeaderState, val index: Int)
 
 private val LocalSharedHeaderPage = staticCompositionLocalOf<SharedHeaderPage?> { null }
 
@@ -130,6 +130,8 @@ private val LocalSharedHeaderPage = staticCompositionLocalOf<SharedHeaderPage?> 
  * @param wash a colour washed from the top of the page down the header, behind everything and
  * going up with it; it stays where it is while the page is pulled to refresh, if [content] is
  * wrapped in a pull
+ * @param backdrop drawn over the [wash] from the top of the page down the header, such as a picture,
+ * and moving as it does
  * @param frame wraps the pages and the header, as in a pull to refresh
  */
 @Composable
@@ -140,6 +142,7 @@ fun SharedHeaderPager(
     header: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     wash: Color = Color.Unspecified,
+    backdrop: (@Composable () -> Unit)? = null,
     key: ((index: Int) -> Any)? = null,
     frame: @Composable (content: @Composable () -> Unit) -> Unit = { it() },
     pageContent: @Composable (page: Int) -> Unit,
@@ -149,27 +152,38 @@ fun SharedHeaderPager(
     val listPadding = remember(contentPadding, density) {
         PaddingAbove(contentPadding) { with(density) { (state.headerHeight + state.pinnedHeight).toDp() } }
     }
-    // Every other list is kept in line with the header as the open one scrolls. Lists not laid out
-    // yet are put in place too, and load there.
+    // Sync off-screen tabs with the header when vertical scrolling settles or as soon as a
+    // horizontal swipe starts, avoiding per-frame layout work on invisible tabs while scrolling.
     LaunchedEffect(state, pagerState) {
         var wasScrolling = false
+        var syncedPage = -1
+        var syncedMoved = Int.MIN_VALUE
         snapshotFlow {
-            val scrolling = state.lists[pagerState.currentPage]?.isScrollInProgress == true
-            scrolling to state.moved
-        }.collect { (scrolling, moved) ->
-            // While scrolling, and once more as it stops, for where it stopped; not when a list
-            // that has just loaded reports its top
-            val follow = scrolling || wasScrolling
+            val current = pagerState.currentPage
+            val scrolling = state.lists[current]?.isScrollInProgress == true
+            val swiping = pagerState.isScrollInProgress || pagerState.currentPageOffsetFraction != 0f
+            Triple(current, scrolling to swiping, state.moved)
+        }.collect { (current, motion, moved) ->
+            val (scrolling, swiping) = motion
+            val stopped = !scrolling && wasScrolling
             wasScrolling = scrolling
-            if (!follow || pagerState.isScrollInProgress) return@collect
+            if (scrolling && !swiping) {
+                state.held = moved
+                return@collect
+            }
+            if (!stopped && !swiping) return@collect
             state.held = moved
+            if (current == syncedPage && moved == syncedMoved) return@collect
+            syncedPage = current
+            syncedMoved = moved
+            val away = state.headerHeight + state.clearance
             state.lists.forEach { (index, list) ->
-                if (index != pagerState.currentPage) list.alignWithHeader(moved, state.headerHeight + state.clearance)
+                if (index != current) list.alignWithHeader(moved, away)
             }
         }
     }
     Box(modifier = modifier) {
-        if (wash.isSpecified) {
+        if (wash.isSpecified || backdrop != null) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -178,8 +192,10 @@ fun SharedHeaderPager(
                         val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
                         layout(placeable.width, placeable.height) { placeable.place(0, -state.moved) }
                     }
-                    .background(Brush.verticalGradient(listOf(wash, Color.Transparent)))
-            )
+                    .then(if (wash.isSpecified) Modifier.background(Brush.verticalGradient(listOf(wash, Color.Transparent))) else Modifier)
+            ) {
+                backdrop?.invoke()
+            }
         }
         frame {
             val pull = LocalPullOffset.current

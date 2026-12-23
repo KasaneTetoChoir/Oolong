@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.provider.Settings
 import android.text.TextUtils
+import android.util.Log
 import androidx.core.content.edit
 import oolong.client.App
 import oolong.client.App.Companion.INSTANCE
@@ -56,7 +57,7 @@ object UIDUtil {
             val digest = MessageDigest.getInstance("SHA1")
             sha1 = digest.digest(str.toByteArray(StandardCharsets.UTF_8))
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.w("UIDUtil", "SHA1 digest failed", e)
         }
         return sha1
     }

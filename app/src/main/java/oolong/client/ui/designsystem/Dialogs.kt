@@ -1,5 +1,6 @@
 package oolong.client.ui.designsystem
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -204,6 +205,7 @@ fun ConfirmDialog(
     modifier: Modifier = Modifier,
     onCancel: (() -> Unit)? = null,
     onDismiss: (() -> Unit)? = null,
+    onBack: (() -> Unit)? = null,
     confirmText: String = stringResource(id = R.string.button_sure_default),
     cancelText: String = stringResource(id = R.string.button_cancel),
     title: @Composable (DialogScope.() -> Unit)? = null,
@@ -213,6 +215,7 @@ fun ConfirmDialog(
         modifier = modifier,
         dialogState = dialogState,
         onDismiss = onDismiss,
+        onBack = onBack,
         title = title,
         buttons = {
             DialogPositiveButton(text = confirmText, onClick = onConfirm)
@@ -312,6 +315,7 @@ fun BaseDialog(
     modifier: Modifier = Modifier,
     dialogState: DialogState = rememberDialogState(),
     onDismiss: (() -> Unit)? = null,
+    onBack: (() -> Unit)? = null,
     direction: DirectionState = DirectionState.BOTTOM,
     cancelable: Boolean = true,
     cancelableOnTouchOutside: Boolean = true,
@@ -347,11 +351,18 @@ fun BaseDialog(
             },
             properties = AnyPopDialogProperties(
                 direction = direction,
-                dismissOnBackPress = cancelable,
+                // Going back closes the dialog by itself, unless [onBack] says what else it does
+                dismissOnBackPress = cancelable && onBack == null,
                 dismissOnClickOutside = cancelableOnTouchOutside,
                 imePadding = imePadding
             )
         ) {
+            if (onBack != null) {
+                BackHandler(enabled = cancelable) {
+                    isActiveClose = true
+                    onBack()
+                }
+            }
             ProvideContentColor(color = ExtendedTheme.colors.text) {
                 dialogScope.content()
             }
@@ -376,6 +387,7 @@ fun Dialog(
     modifier: Modifier = Modifier,
     dialogState: DialogState = rememberDialogState(),
     onDismiss: (() -> Unit)? = null,
+    onBack: (() -> Unit)? = null,
     cancelable: Boolean = true,
     cancelableOnTouchOutside: Boolean = true,
     title: @Composable (DialogScope.() -> Unit)? = null,
@@ -390,6 +402,7 @@ fun Dialog(
         modifier = modifier,
         dialogState = dialogState,
         onDismiss = onDismiss,
+        onBack = onBack,
         direction = if (compactWindow) {
             DirectionState.BOTTOM
         } else {

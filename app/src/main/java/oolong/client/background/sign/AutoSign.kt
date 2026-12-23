@@ -47,7 +47,11 @@ object AutoSign {
             return
         }
         setAlarm(context, alarms, nextTime(context), alarm)
-        scheduleCheck(context)
+        if (isSignedToday(context)) {
+            context.getSystemService(JobScheduler::class.java)?.cancel(CheckJobId)
+        } else {
+            scheduleCheck(context)
+        }
     }
 
     /** Signs in now if today's time has passed and today was not signed yet. */
@@ -135,6 +139,10 @@ object AutoSign {
         val temp = File(file.parentFile, file.name + ".tmp")
         temp.writeText("${System.currentTimeMillis()} $signed $total $success")
         temp.renameTo(file)
+        if (success) {
+            // Today is signed: stop the 3-hour catch-up job until tomorrow's alarm re-arms it
+            context.getSystemService(JobScheduler::class.java)?.cancel(CheckJobId)
+        }
     }
 
     fun lastRun(context: Context): LastRun? = runCatching {
@@ -142,12 +150,16 @@ object AutoSign {
         LastRun(time.toLong(), signed.toInt(), total.toInt(), success.toBooleanStrict())
     }.getOrNull()
 
+    private fun isSignedToday(context: Context): Boolean {
+        val last = lastRun(context) ?: return false
+        return last.success && day(last.time) == day(System.currentTimeMillis())
+    }
+
     private fun isDue(context: Context): Boolean {
         if (!Settings.of(context)[SettingKeys.AutoSign]) return false
         if (System.currentTimeMillis() < todayAt(context)) return false
         val today = day(System.currentTimeMillis())
-        val last = lastRun(context)
-        if (last != null && last.success && day(last.time) == today) return false
+        if (isSignedToday(context)) return false
         // A day whose signing keeps failing is not tried without end
         val (attemptDay, count) = attempts(context)
         return attemptDay != today || count < MaxAttemptsPerDay

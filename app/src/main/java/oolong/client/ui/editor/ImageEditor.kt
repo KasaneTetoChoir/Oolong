@@ -405,6 +405,8 @@ private class EditorWork(private val context: Context, private val request: Edit
             size(MaxSide)
             // Only ever smaller, never blown up past its own pixels
             precision(Precision.INEXACT)
+            // Up to 64 MB software bitmap: keep out of Coil's shared MemoryCache so avatars/thumbnails aren't evicted
+            memoryCachePolicy(coil3.request.CachePolicy.DISABLED)
         } ?: return false
         initial = record?.edits(bitmap.width, bitmap.height).orEmpty()
         picture = bitmap
@@ -432,12 +434,17 @@ private class EditorWork(private val context: Context, private val request: Edit
     suspend fun save(renderer: EditRenderer, result: EditResult): Boolean = withContext(Dispatchers.Default) {
         runCatching {
             // Adjusted at the picture's own size, not the screen's
-            val full = if (result.adjustments.changesNothing()) renderer else EditRenderer(adjust(renderer.picture, result.adjustments))
-            val bitmap = full.render(result.framing, result.strokes, result.captions, MaxSide)
-            request.output.parentFile?.mkdirs()
-            request.output.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, EditQuality, it) }
-            bitmap.recycle()
-            EditRecord.write(request.output, source.toString(), renderer.picture.width, renderer.picture.height, result.steps)
+            val adjustedBitmap = if (result.adjustments.changesNothing()) null else adjust(renderer.picture, result.adjustments)
+            val full = if (adjustedBitmap == null) renderer else EditRenderer(adjustedBitmap)
+            try {
+                val bitmap = full.render(result.framing, result.strokes, result.captions, MaxSide)
+                request.output.parentFile?.mkdirs()
+                request.output.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, EditQuality, it) }
+                bitmap.recycle()
+                EditRecord.write(request.output, source.toString(), renderer.picture.width, renderer.picture.height, result.steps)
+            } finally {
+                adjustedBitmap?.recycle()
+            }
         }.isSuccess
     }
 

@@ -82,6 +82,7 @@ import oolong.client.ui.components.ContentImage
 import oolong.client.ui.components.ErrorScreen
 import oolong.client.ui.components.FeedCard
 import oolong.client.ui.components.LoadMoreEffect
+import oolong.client.ui.components.feedContentType
 import oolong.client.ui.components.loadMoreFooter
 import oolong.client.ui.designsystem.Avatar
 import oolong.client.ui.designsystem.BackNavigationIcon
@@ -154,10 +155,6 @@ class TopicViewModel @AssistedInject constructor(
             threads = threads.mapItems(rules::feedThread),
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, TopicState())
-
-    init {
-        pager.refresh()
-    }
 
     fun refresh() = pager.refresh()
 
@@ -264,12 +261,17 @@ fun TopicScreen(
                     items(state.forums, key = { "Forum_${it.forum.id}" }) { TopicForumRow(it, onOpenForum) }
                     item(key = "ForumsEnd") { VerticalDivider(modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.xs)) }
                 }
-                itemsIndexed(list.items, key = { _, item -> item.thread.id }) { index, item ->
+                itemsIndexed(
+                    items = list.items,
+                    key = { _, item -> item.thread.id },
+                    contentType = { _, item -> item.thread.feedContentType() },
+                ) { index, item ->
                     BlockableContent(block = item.block, modifier = Modifier.padding(vertical = Spacing.xs, horizontal = Spacing.md)) {
                         Column {
                             FeedCard(
                                 thread = item.thread,
                                 showReplyTime = true,
+                                markRead = true,
                                 onClick = events.onOpen,
                                 onClickReply = events.onOpenReplies,
                                 onAgree = events.onAgree,

@@ -46,6 +46,8 @@ class InfiniteQuery<K : Any, C : Any, P : Any, T> internal constructor(
     internal val refreshMode: RefreshMode,
     internal val page: (P) -> Page<C, T>,
     internal val normalize: Normalize<T>,
+    /** Where entities sit in a whole response besides its items, kept current as theirs are. */
+    internal val normalizeResponse: Normalize<P>?,
     internal val fetch: suspend (key: K, cursor: C) -> P,
 ) {
     /** The list of [key] starting at [initialCursor], held while [scope] lives. */

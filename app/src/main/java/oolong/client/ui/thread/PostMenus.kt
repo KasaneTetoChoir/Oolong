@@ -5,7 +5,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.res.stringResource
 import oolong.client.R
+import oolong.client.media.ImageUtil
 import oolong.client.model.Post
+import oolong.client.model.PostContent
 import oolong.client.model.SubPost
 import oolong.client.model.wordText
 import oolong.client.ui.designsystem.ContextMenuItem
@@ -28,6 +30,8 @@ internal class PostMenuLabels(
     val reply: String,
     val replyInside: String,
     val copy: String,
+    val copyLink: String,
+    val savePictures: String,
     val store: String,
     val unstore: String,
     val report: String,
@@ -40,12 +44,21 @@ internal fun postMenuLabels() = PostMenuLabels(
     reply = stringResource(id = R.string.btn_reply),
     replyInside = stringResource(id = R.string.title_reply),
     copy = stringResource(id = R.string.menu_copy),
+    copyLink = stringResource(id = R.string.title_copy_link),
+    savePictures = stringResource(id = R.string.menu_save_all_pictures),
     store = stringResource(id = R.string.title_collect_floor),
     unstore = stringResource(id = R.string.title_collect_on),
     report = stringResource(id = R.string.title_report),
     delete = stringResource(id = R.string.title_delete),
     block = blockMenuLabels(),
 )
+
+/** Saving the pictures of [content] at once, where there are several: one alone has it in its own menu. */
+internal fun savePicturesItem(context: Context, label: String, content: List<PostContent>): ContextMenuItem? {
+    val urls = content.filterIsInstance<PostContent.Image>().filterNot { it.sticker }.map { it.originUrl }
+    if (urls.size < 2) return null
+    return ContextMenuItem(Symbols.Download, label) { ImageUtil.downloadAll(context, urls) }
+}
 
 /** What a long press on a post offers, with blocking its author after when [shortcuts] are there. */
 internal fun postMenuItems(
@@ -61,6 +74,9 @@ internal fun postMenuItems(
 ): List<ContextMenuItem> = buildList {
     if (!hideReply) add(ContextMenuItem(Symbols.Reply, labels.reply) { onEvent(ThreadEvent.Reply(post)) })
     add(ContextMenuItem(Symbols.ContentCopy, labels.copy) { onEvent(ThreadEvent.Copy(post.content)) })
+    // The first floor's is the thread's, in the thread's own menu
+    if (post.floor > 1) add(ContextMenuItem(Symbols.Link, labels.copyLink) { onEvent(ThreadEvent.CopyPostLink(post.id)) })
+    savePicturesItem(context, labels.savePictures, post.content)?.let { add(it) }
     if (canStore) {
         add(
             if (isStoreMark) {
@@ -88,6 +104,8 @@ internal fun subPostMenuItems(
 ): List<ContextMenuItem> = buildList {
     if (!hideReply) add(ContextMenuItem(Symbols.Reply, labels.replyInside) { onEvent(ThreadEvent.Reply(post, subPost)) })
     add(ContextMenuItem(Symbols.ContentCopy, labels.copy) { onEvent(ThreadEvent.Copy(subPost.content)) })
+    add(ContextMenuItem(Symbols.Link, labels.copyLink) { onEvent(ThreadEvent.CopyPostLink(post.id, subPost.id)) })
+    savePicturesItem(context, labels.savePictures, subPost.content)?.let { add(it) }
     add(ContextMenuItem(Symbols.Flag, labels.report, startsGroup = true) { onEvent(ThreadEvent.Report(subPost.id)) })
     if (shortcuts != null) addAll(blockMenuItems(labels.block, shortcuts, subPost.author, forum = null, text = subPost.content.wordText))
 }

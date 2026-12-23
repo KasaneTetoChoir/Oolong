@@ -1,0 +1,10 @@
+syntax = "proto3";
+
+package tieba.im;
+
+option java_package = "oolong.core.network.protos.im";
+
+message ImError {
+  int32 errorno = 1;
+  string errmsg = 2;
+}

@@ -60,8 +60,10 @@ class ExploreRepositoryTest {
         }
     }
     private var autoRefresh = false
+    private var hideActivities = false
     private val repository = ExploreRepository(
         remote, store, { hideVideos }, Dispatchers.Unconfined, { _, _ -> }, snapshots, { autoRefresh },
+        activityFilter = { hideActivities },
     )
 
     @Test
@@ -87,6 +89,18 @@ class ExploreRepositoryTest {
 
         assertEquals(listOf(1L), threads.map { it.thread.id })
         assertEquals(listOf(DislikeOption(2, "看过了", "x")), threads.single().dislikeOptions)
+    }
+
+    @Test
+    fun `Tieba's own events are left out of the recommendations when hidden`() = runTest {
+        val forum = SimpleForum(id = 52)
+        coEvery { remote.personalized(true, 1) } returns PersonalizedResponseData(
+            thread_list = listOf(0, 41, 76).mapIndexed { i, type -> ThreadInfo(id = i + 1L, threadId = i + 1L, forumInfo = forum, thread_type = type) },
+        )
+
+        assertEquals(listOf(1L, 2L, 3L), repository.recommended(refresh = true, page = 1).map { it.thread.id })
+        hideActivities = true
+        assertEquals(listOf(1L), repository.recommended(refresh = true, page = 1).map { it.thread.id })
     }
 
     @Test

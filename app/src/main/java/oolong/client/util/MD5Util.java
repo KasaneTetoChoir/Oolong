@@ -1,5 +1,7 @@
 package oolong.client.util;
 
+import android.util.Log;
+
 import androidx.annotation.NonNull;
 
 import java.io.File;
@@ -51,7 +53,7 @@ public class MD5Util {
         try {
             return p(bytes);
         } catch (NoSuchAlgorithmException e) {
-            e.printStackTrace();
+            Log.w("MD5Util", "MD5 unavailable", e);
         }
         return null;
     }
@@ -62,18 +64,15 @@ public class MD5Util {
             return "";
         }
         MessageDigest digest;
-        FileInputStream in;
         byte[] buffer = new byte[1024];
         int len;
-        try {
+        try (FileInputStream in = new FileInputStream(file)) {
             digest = MessageDigest.getInstance("MD5");
-            in = new FileInputStream(file);
             while ((len = in.read(buffer, 0, 1024)) != -1) {
                 digest.update(buffer, 0, len);
             }
-            in.close();
         } catch (Exception e) {
-            e.printStackTrace();
+            Log.w("MD5Util", "Failed to hash file: " + file.getPath(), e);
             return "";
         }
         return toHexString(digest.digest());

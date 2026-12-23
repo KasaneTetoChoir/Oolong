@@ -8,12 +8,19 @@ import androidx.compose.foundation.layout.requiredWidthIn
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.airbnb.lottie.compose.LottieAnimation
 import com.airbnb.lottie.compose.LottieCompositionSpec
 import com.airbnb.lottie.compose.LottieConstants
@@ -27,6 +34,9 @@ import oolong.client.ui.designsystem.theme.ExtendedTheme
 
 val DefaultLoadingScreen: @Composable StateScreenScope.() -> Unit = {
     val composition by rememberLottieComposition(LottieCompositionSpec.RawRes(R.raw.lottie_loading_paperplane))
+    var onScreen by remember { mutableStateOf(true) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val lifecycleState by lifecycle.currentStateFlow.collectAsState()
     Box(
         modifier = Modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center
@@ -35,9 +45,11 @@ val DefaultLoadingScreen: @Composable StateScreenScope.() -> Unit = {
             LottieAnimation(
                 composition = composition,
                 iterations = LottieConstants.IterateForever,
+                isPlaying = onScreen && lifecycleState.isAtLeast(Lifecycle.State.RESUMED),
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(2f)
+                    .onGloballyPositioned { onScreen = !it.boundsInWindow().isEmpty }
             )
         }
     }

@@ -3,6 +3,7 @@ package oolong.client.diagnostics
 import android.content.Context
 import java.io.File
 import java.io.OutputStream
+import java.util.concurrent.Executors
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -54,8 +55,16 @@ class FileRecentResponses(
 ) : RecentResponses {
     private var last = 0L
 
-    @Synchronized
+    private val writer = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "recent-responses").apply { isDaemon = true }
+    }
+
     override fun keep(kind: String, page: ByteArray) {
+        writer.execute { writeNow(kind, page) }
+    }
+
+    @Synchronized
+    private fun writeNow(kind: String, page: ByteArray) {
         runCatching {
             val folder = File(dir, kind).apply { mkdirs() }
             // Two pages in the same millisecond keep their order

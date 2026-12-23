@@ -19,6 +19,16 @@ object FormSignature {
     private fun signString(params: List<Pair<String, String>>): String =
         params.sortedBy { it.first }.joinToString("") { (name, value) -> "$name=$value" } + SIGN_SECRET
 
-    private fun md5(text: String): String =
-        MessageDigest.getInstance("MD5").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+    private val HEX = "0123456789abcdef".toCharArray()
+
+    private fun md5(text: String): String {
+        val bytes = MessageDigest.getInstance("MD5").digest(text.toByteArray())
+        val chars = CharArray(bytes.size * 2)
+        for (i in bytes.indices) {
+            val v = bytes[i].toInt() and 0xFF
+            chars[i * 2] = HEX[v ushr 4]
+            chars[i * 2 + 1] = HEX[v and 0x0F]
+        }
+        return String(chars)
+    }
 }

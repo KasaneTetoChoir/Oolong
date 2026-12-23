@@ -41,5 +41,5 @@ fun ThreadPage(
     navigator: Navigator = LocalNavigator.current,
     viewModel: ThreadViewModel = hiltViewModel<ThreadViewModel, ThreadViewModel.Factory> { it.create(key) },
 ) {
-    ThreadRoute(navigator = navigator, from = key.from, extra = key.extra, viewModel = viewModel)
+    ThreadRoute(navigator = navigator, from = key.from, extra = key.extra, replyDraft = key.replyDraft, viewModel = viewModel)
 }

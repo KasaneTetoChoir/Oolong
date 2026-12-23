@@ -21,6 +21,7 @@ import oolong.client.arch.query.pager
 import oolong.client.data.block.BlockRuleSource
 import oolong.client.data.block.BlockRules
 import oolong.client.data.block.blockRulesMatching
+import oolong.client.data.history.ReadPlace
 import oolong.client.data.history.ThreadHistory
 import oolong.client.data.post.SentReplies
 import oolong.client.data.post.SentReply
@@ -46,6 +47,7 @@ import oolong.core.network.protos.SimpleForum
 import oolong.core.network.protos.ThreadInfo
 import oolong.core.network.protos.pbFloor.PbFloorResponseData
 import oolong.core.network.protos.pbPage.PbPageResponseData
+import oolong.core.network.protos.pbPage.PbSortType
 import oolong.core.network.thread.ThreadRemoteDataSource
 import org.junit.Rule
 import java.io.IOException
@@ -74,7 +76,9 @@ class ThreadViewModelTest {
     private val postRemote = mockk<PostRemoteDataSource>(relaxed = true)
     private val blockRules = MutableStateFlow(BlockRules { null })
     private val saved = mutableListOf<Pair<ThreadDetail, Post?>>()
+    private var savedReplies = 0
     private val shown = mutableListOf<Int>()
+    private var place: ReadPlace? = null
 
     private val lz = ProtoUser(id = 10, name = "lz", nameShow = "楼主")
     private val me = ProtoUser(id = 99, name = "me", is_login = 1)
@@ -120,7 +124,14 @@ class ThreadViewModelTest {
             blockRuleSource = object : BlockRuleSource {
                 override val rules = blockRules
             },
-            history = ThreadHistory { thread, _, post, _ -> saved += thread to post },
+            history = object : ThreadHistory {
+                override fun save(thread: ThreadDetail, seeLz: Boolean, readUpTo: Post?, inOrder: Boolean, firstPost: Post?, replies: Int) {
+                    saved += thread to readUpTo
+                    savedReplies = replies
+                }
+
+                override suspend fun place(threadId: Long) = place
+            },
             messages = object : MessageController {
                 override fun show(message: Int, vararg args: Any) {
                     shown += message
@@ -269,6 +280,26 @@ class ThreadViewModelTest {
         viewModel.refresh()
         runCurrent()
         assertEquals(listOf(2L, 3L), viewModel.state.value.posts.items.map { it.post.id })
+    }
+
+    @Test
+    fun `a thread opened again after looking for newer replies in vain still tells its thread`() = runTest {
+        respond(data(listOf(post(2)), ProtoPage(current_page = 1, total_page = 1, new_total_page = 1)), PbPageResponseData())
+        val client = queryClient()
+        val repository = threadRepository(client)
+        val first = createViewModel(client = client, repository = repository)
+        runCurrent()
+        first.loadLatest()
+        runCurrent()
+
+        val second = createViewModel(client = client, repository = repository)
+        runCurrent()
+
+        val state = second.state.value
+        assertEquals("标题", state.thread?.title)
+        assertEquals(1L, state.firstPost?.id)
+        assertEquals(listOf(2L), state.posts.items.map { it.post.id })
+        coVerify(exactly = 2) { remote.page(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -450,7 +481,7 @@ class ThreadViewModelTest {
     }
 
     @Test
-    fun `a reply at the end of the thread is appended and scrolled to`() = runTest {
+    fun `a reply to a thread loaded to its end is appended, and scrolled to only when asked`() = runTest {
         respond(
             data(listOf(post(2), post(3)), ProtoPage(current_page = 1, total_page = 1, has_more = 0)),
             data(listOf(post(3), post(4))),
@@ -464,12 +495,16 @@ class ThreadViewModelTest {
         runCurrent()
 
         assertEquals(listOf(2L, 3L, 4L), viewModel.state.value.posts.items.map { it.post.id })
+        assertEquals(emptyList<ThreadEffect>(), effects)
+
+        viewModel.goToSentReply(4)
+        runCurrent()
         assertEquals(listOf<ThreadEffect>(ThreadEffect.ScrollToPost(4)), effects)
         coVerify { remote.page(9_000, 0, 4, 0, false, false, false, 0, 0, "", 0) }
     }
 
     @Test
-    fun `a reply far from the loaded pages jumps to it`() = runTest {
+    fun `a reply far from the loaded pages leaves them, and is jumped to only when asked`() = runTest {
         respond(data(listOf(post(2), post(3))), data(listOf(post(400))))
         val viewModel = createViewModel()
         val effects = mutableListOf<ThreadEffect>()
@@ -478,7 +513,11 @@ class ThreadViewModelTest {
 
         sentReplies.add(SentReply(threadId = 9_000L, inPost = null, postId = 400))
         runCurrent()
+        assertEquals(listOf(2L, 3L), viewModel.state.value.posts.items.map { it.post.id })
+        assertEquals(emptyList<ThreadEffect>(), effects)
 
+        viewModel.goToSentReply(400)
+        runCurrent()
         assertEquals(listOf(400L), viewModel.state.value.posts.items.map { it.post.id })
         assertEquals(listOf<ThreadEffect>(ThreadEffect.ScrollToPost(400)), effects)
     }
@@ -498,7 +537,7 @@ class ThreadViewModelTest {
     }
 
     @Test
-    fun `a reply sent while a jump loads only scrolls to the reply`() = runTest {
+    fun `going to a reply sent while a jump loads only scrolls to the reply`() = runTest {
         val jumpPage = CompletableDeferred<Unit>()
         var calls = 0
         coEvery { remote.page(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
@@ -519,9 +558,34 @@ class ThreadViewModelTest {
         viewModel.jumpToPage(3)
         runCurrent()
         sentReplies.add(SentReply(threadId = 9_000L, inPost = null, postId = 400))
+        viewModel.goToSentReply(400)
         runCurrent()
 
         assertEquals(listOf<ThreadEffect>(ThreadEffect.ScrollToPost(400)), effects)
+    }
+
+    @Test
+    fun `going to a reply still being appended waits for it instead of loading from it`() = runTest {
+        val page = CompletableDeferred<Unit>()
+        var calls = 0
+        coEvery { remote.page(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+            if (++calls > 1) page.await()
+            if (calls == 1) data(listOf(post(2), post(3)), ProtoPage(current_page = 1, total_page = 1)) else data(listOf(post(3), post(4)))
+        }
+        val viewModel = createViewModel()
+        val effects = mutableListOf<ThreadEffect>()
+        backgroundScope.launchCollect(viewModel, effects)
+        runCurrent()
+
+        sentReplies.add(SentReply(threadId = 9_000L, inPost = null, postId = 4))
+        runCurrent()
+        viewModel.goToSentReply(4)
+        page.complete(Unit)
+        runCurrent()
+
+        assertEquals(listOf(2L, 3L, 4L), viewModel.state.value.posts.items.map { it.post.id })
+        assertEquals(listOf<ThreadEffect>(ThreadEffect.ScrollToPost(4)), effects)
+        assertEquals(2, calls)
     }
 
     @Test
@@ -539,14 +603,38 @@ class ThreadViewModelTest {
     }
 
     @Test
-    fun `jumping to a page is only possible oldest first`() = runTest {
-        respond(data(listOf(post(70))), data(listOf(post(31))))
+    fun `newest first jumps to the page holding the same replies as oldest first`() = runTest {
+        respond(data(listOf(post(70))), data(listOf(post(45), post(44))))
         val viewModel = createViewModel(sortType = ThreadSort.NewestFirst.value)
         runCurrent()
 
         viewModel.jumpToPage(3)
         runCurrent()
+        coVerify { remote.page(9_000, 3, 0, 1, false, false, false, 0, 0, "", 0) }
+        assertEquals(listOf(45L, 44L), viewModel.state.value.posts.items.map { it.post.id })
+    }
+
+    @Test
+    fun `the server's pick of replies has no pages to jump to`() = runTest {
+        respond(data(listOf(post(70))), data(listOf(post(31))))
+        val viewModel = createViewModel(sortType = ThreadSort.Hottest.value)
+        runCurrent()
+
+        viewModel.jumpToPage(3)
+        runCurrent()
         coVerify(exactly = 1) { remote.page(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a thread without the server's pick shows as oldest first`() = runTest {
+        respond(data(listOf(post(2))).copy(pb_sort_info = listOf(PbSortType(sort_type = 0), PbSortType(sort_type = 1))))
+        val viewModel = createViewModel(sortType = ThreadSort.Hottest.value)
+        runCurrent()
+
+        val state = viewModel.state.value
+        assertEquals(ThreadSort.OldestFirst, state.query.sort)
+        assertFalse(state.hasPick)
+        assertTrue(state.query.canJump)
     }
 
     @Test
@@ -575,6 +663,22 @@ class ThreadViewModelTest {
     }
 
     @Test
+    fun `history knows of the most replies told of, and the user's own`() = runTest {
+        val page = data(listOf(post(2), post(3)))
+        respond(page.copy(thread = page.thread!!.copy(replyNum = 27)))
+        val viewModel = createViewModel(threadInfo = ThreadInfo(threadId = 9_000, title = "标题", author = lz, replyNum = 27))
+        viewModel.onReadUpTo(3)
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals(27, savedReplies)
+
+        sentReplies.add(SentReply(threadId = 9_000L, inPost = null, postId = 400))
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals(28, savedReplies)
+    }
+
+    @Test
     fun `history remembers the last post read once scrolling settles`() = runTest {
         respond(data(listOf(post(2), post(3))))
         val viewModel = createViewModel()
@@ -589,6 +693,51 @@ class ThreadViewModelTest {
         advanceTimeBy(1_000)
         runCurrent()
         assertEquals(3L, saved.single().second?.id)
+    }
+
+    @Test
+    fun `a thread opened from its start offers the place it was last read to`() = runTest {
+        place = ReadPlace(postId = 40, floor = 40, seeLz = false)
+        respond(data(listOf(post(2))), data(listOf(post(40))))
+        val viewModel = createViewModel()
+        val effects = mutableListOf<ThreadEffect>()
+        backgroundScope.launch { viewModel.effect.collect { effects += it } }
+        runCurrent()
+        assertEquals(listOf<ThreadEffect>(ThreadEffect.OfferPlace(place!!)), effects)
+        assertEquals(listOf(2L), viewModel.state.value.posts.items.map { it.post.id })
+
+        viewModel.resumeAt(place!!)
+        runCurrent()
+        assertEquals(ThreadEffect.ScrollToPost(40), effects.last())
+        coVerify { remote.page(9_000, 0, 40, any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a place among the author's floors is gone back to among them`() = runTest {
+        place = ReadPlace(postId = 40, floor = 40, seeLz = true)
+        respond(data(listOf(post(2))), data(listOf(post(40, lz))))
+        val viewModel = createViewModel()
+        val effects = mutableListOf<ThreadEffect>()
+        backgroundScope.launch { viewModel.effect.collect { effects += it } }
+        runCurrent()
+
+        viewModel.resumeAt(place!!)
+        runCurrent()
+        assertTrue(viewModel.state.value.query.seeLz)
+        assertEquals(listOf(40L), viewModel.state.value.posts.items.map { it.post.id })
+        assertEquals(ThreadEffect.ScrollToPost(40), effects.last())
+    }
+
+    @Test
+    fun `no place is offered to a thread opened at a post or in another order`() = runTest {
+        place = ReadPlace(postId = 40, floor = 40, seeLz = false)
+        respond(data(listOf(post(31))))
+        val effects = mutableListOf<ThreadEffect>()
+        for (viewModel in listOf(createViewModel(postId = 31), createViewModel(sortType = ThreadSort.NewestFirst.value))) {
+            backgroundScope.launch { viewModel.effect.collect { effects += it } }
+        }
+        runCurrent()
+        assertTrue(effects.none { it is ThreadEffect.OfferPlace })
     }
 
     @Test
@@ -618,7 +767,7 @@ class ThreadViewModelTest {
         viewModel.onReadUpTo(3)
         val update = viewModel.storeMarkUpdate()
         assertEquals(3L, update?.id)
-        viewModel.leaveUpdatingStoreMark(update!!)
+        viewModel.leaveUpdatingStoreMark(update!!.id)
         viewModel.clear()
         runCurrent()
 

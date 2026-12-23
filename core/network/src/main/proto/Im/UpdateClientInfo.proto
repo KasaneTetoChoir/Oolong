@@ -1,0 +1,48 @@
+syntax = "proto3";
+
+package tieba.im;
+
+option java_package = "oolong.core.network.protos.im";
+
+import "Im/ImError.proto";
+
+message UpdateClientInfoRequest {
+  string cuid = 1;
+  UpdateClientInfoRequestData data = 2;
+}
+
+message UpdateClientInfoRequestData {
+  string bduss = 1;
+  /** The device fields as a JSON object of strings. */
+  string device = 2;
+  /** The connection's secret, encrypted with the server's public key. */
+  bytes secretKey = 3;
+  string stoken = 12;
+}
+
+message UpdateClientInfoResponse {
+  ImError error = 1;
+  UpdateClientInfoResponseData data = 2;
+}
+
+message UpdateClientInfoResponseData {
+  repeated ImGroupInfo groupInfo = 1;
+  ImUserInfo userInfo = 2;
+  int64 isUserAvailable = 6;
+}
+
+/** A group of messages; type 6 holds the private messages, 30 one forum's broadcasts, 8 counters. */
+message ImGroupInfo {
+  int64 groupId = 1;
+  int32 groupType = 20;
+  int64 lastMsgId = 21;
+}
+
+message ImUserInfo {
+  int64 userId = 1;
+  string userName = 2;
+  string portrait = 4;
+  /** 3 for a forum. */
+  int32 userType = 15;
+  string nameShow = 18;
+}

@@ -12,8 +12,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.collections.immutable.ImmutableList
@@ -26,8 +24,11 @@ import oolong.client.navigation.Navigator
 import oolong.client.ui.designsystem.ContextMenuItem
 import oolong.client.ui.designsystem.IconButton
 import oolong.client.ui.designsystem.LocalContextMenus
+import oolong.client.ui.designsystem.rememberCoordinatesRef
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.designsystem.theme.Symbols
+import oolong.client.ui.designsystem.trackCoordinates
+import oolong.client.ui.main.explore.ThreadMenu
 import oolong.client.ui.main.explore.rememberThreadMenu
 import oolong.client.util.TiebaUtil
 import oolong.client.util.launchUrl
@@ -41,11 +42,10 @@ fun FeedMenu(
     thread: ThreadSummary,
     options: ImmutableList<DislikeOption>,
     onDislike: (clickTime: Long, reasons: ImmutableList<DislikeOption>) -> Unit,
+    threadMenu: ThreadMenu? = rememberThreadMenu(),
 ) {
     val menus = LocalContextMenus.current
-    // The same as under the thread's peek
-    val threadMenu = rememberThreadMenu()
-    var bounds by remember { mutableStateOf(Rect.Zero) }
+    val coords = rememberCoordinatesRef()
     var menuId by remember { mutableStateOf<Long?>(null) }
     // The menu holds the icon while it shows, and gives it back where it took it
     val open = menus?.isShowing(menuId) == true
@@ -53,11 +53,12 @@ fun FeedMenu(
     IconButton(
         onClick = {
             if (menus == null || threadMenu == null) return@IconButton
+            val bounds = coords.boundsInWindow() ?: Rect.Zero
             menuId = menus.show(threadMenu.items(thread, options, onDislike), anchor = bounds, icon = Symbols.MoreVert)
         },
         modifier = Modifier
             .size(24.dp)
-            .onGloballyPositioned { bounds = it.boundsInWindow() },
+            .trackCoordinates(coords),
     ) {
         Icon(
             imageVector = Symbols.MoreVert,
@@ -101,7 +102,7 @@ fun dislikeMenuItems(
 
 /** The labels of [shareMenuItems], read where the menu is offered. */
 @Immutable
-class ShareMenuLabels(val share: String, val copyLink: String)
+data class ShareMenuLabels(val share: String, val copyLink: String)
 
 @Composable
 fun shareMenuLabels() = ShareMenuLabels(

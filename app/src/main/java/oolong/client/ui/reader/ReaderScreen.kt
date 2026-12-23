@@ -371,7 +371,7 @@ private fun ReaderContent(
                                 )
                             }
                         },
-                        navigationIcon = { BackNavigationIcon(onBack) },
+                        navigationIcon = { BackNavigationIcon(onBackPressed = onBack) },
                     )
                 }
                 AnimatedVisibility(

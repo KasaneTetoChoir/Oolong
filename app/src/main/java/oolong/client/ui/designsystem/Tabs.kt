@@ -47,8 +47,6 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.SubcomposeLayout
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.debugInspectorInfo
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -433,7 +431,7 @@ fun TabClickMenu(
     unselectedContentColor: Color = selectedContentColor.copy(alpha = ContentAlpha.medium),
 ) {
     val menus = LocalContextMenus.current
-    var bounds by remember { mutableStateOf(Rect.Zero) }
+    val coords = rememberCoordinatesRef()
     var menuId by remember { mutableStateOf<Long?>(null) }
     // Turns back as soon as the menu starts to close, not once it has gone
     val open = menus?.isOpen(menuId) == true
@@ -442,10 +440,10 @@ fun TabClickMenu(
         onClick = {
             when {
                 !selected -> onClick()
-                menus != null -> menuId = menus.show(items(), anchor = bounds)
+                menus != null -> menuId = menus.show(items(), anchor = coords.boundsInWindow() ?: Rect.Zero)
             }
         },
-        modifier = modifier.onGloballyPositioned { bounds = it.boundsInWindow() },
+        modifier = modifier.trackCoordinates(coords),
         enabled = enabled,
         selectedContentColor = selectedContentColor,
         unselectedContentColor = unselectedContentColor,

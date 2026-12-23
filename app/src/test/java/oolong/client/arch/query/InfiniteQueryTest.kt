@@ -48,6 +48,32 @@ class InfiniteQueryTest {
     private val QueryPager<Int, Item, Response>.ids get() = state.value.items.map { it.id }
 
     @Test
+    fun `what a response shows besides its items follows its entities, also when shown again`() = runTest {
+        data class Headed(val items: Page<Int, Item>, val head: Item)
+        val client = QueryClient(backgroundScope, testScheduler.timeSource)
+        val query = client.infiniteQuery<String, Int, Headed, Item>(
+            name = "headed",
+            itemKey = Item::id,
+            page = { it.items },
+            staleTime = 1.minutes,
+            normalize = { Items(it) },
+            normalizeResponse = { it.copy(head = Items(it.head)) },
+        ) { _, page -> Headed(Page(listOf(Item(page * 10 + 1))), Item(99)) }
+        val first = page()
+        query.pager(first, "k", 1)
+        runCurrent()
+
+        client.mutate({ update(Items, 99) { it.copy(liked = true) } }) {}
+        runCurrent()
+        first.cancel()
+
+        val shown = query.pager(page(), "k", 1)
+        runCurrent()
+        assertEquals(true, shown.loads.value.latest?.response?.head?.liked)
+        assertEquals(true, shown.loads.value.refreshed?.response?.head?.liked)
+    }
+
+    @Test
     fun `everything showing a list shares it, and a fresh one doesn't load again`() = runTest {
         val query = query()
         val first = query.pager(page(), "k", 1)

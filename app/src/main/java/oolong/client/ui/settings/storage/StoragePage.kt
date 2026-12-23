@@ -46,6 +46,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import kotlinx.coroutines.launch
 import oolong.client.R
 import oolong.client.data.storage.AppStorage
@@ -58,16 +59,22 @@ import oolong.client.navigation.Navigator
 import oolong.client.navigation.OfflineThreadsKey
 import oolong.client.ui.designsystem.BackNavigationIcon
 import oolong.client.ui.designsystem.ConfirmDialog
+import oolong.client.ui.designsystem.ContextMenuItem
 import oolong.client.ui.designsystem.DialogState
 import oolong.client.ui.designsystem.GlassScaffold
 import oolong.client.ui.designsystem.GlassTopBar
 import oolong.client.ui.designsystem.GlassTopBarTitle
 import oolong.client.ui.designsystem.Refocus
+import oolong.client.ui.designsystem.clickMenu
+import oolong.client.ui.designsystem.menuAnchor
 import oolong.client.ui.designsystem.rememberDialogState
+import oolong.client.ui.designsystem.rememberMenuTriggerState
 import oolong.client.ui.designsystem.theme.ExtendedTheme
+import oolong.client.ui.designsystem.theme.Symbols
 import oolong.client.ui.editor.rememberAutoMaskFiles
 import oolong.client.ui.settings.components.prefs.GroupHeader
 import oolong.client.ui.settings.components.prefs.PrefsChevron
+import oolong.client.ui.settings.components.prefs.PrefsChoiceValue
 import oolong.client.ui.settings.components.prefs.PrefsScreen
 import oolong.client.ui.settings.components.prefs.widgets.TextPref
 import oolong.core.designsystem.theme.Motion
@@ -75,6 +82,10 @@ import oolong.core.designsystem.theme.Motion
 /** What may be cleared or deleted, waiting on the user's word. */
 private sealed interface Asked {
     data object ClearCache : Asked
+
+    data object ClearMessagePictures : Asked
+
+    data object ClearChats : Asked
 
     data class Download(val ability: Ability) : Asked
 
@@ -91,6 +102,7 @@ private sealed interface Asked {
 @Composable
 fun StoragePage(
     navigator: Navigator = LocalNavigator.current,
+    messages: StorageMessagesViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
     val files = rememberAutoMaskFiles()
@@ -99,11 +111,16 @@ fun StoragePage(
     var cleared by remember { mutableIntStateOf(0) }
     // Measured again as anything is cleared, downloaded or deleted
     val use by produceState<StorageUse?>(null, cleared, text is AutoMaskDownload.Ready, region is AutoMaskDownload.Ready) {
-        value = AppStorage.measure(context, files.runtimeBytes + files.bytesOf(Ability.Text) + files.bytesOf(Ability.Region))
+        value = AppStorage.measure(
+            context,
+            extensions = files.runtimeBytes + files.bytesOf(Ability.Text) + files.bytesOf(Ability.Region),
+            messages = messages.textBytes(),
+            messagePictures = messages.pictureBytes(),
+        )
     }
     var asked by remember { mutableStateOf<Asked?>(null) }
     val dialog = rememberDialogState()
-    AskedDialog(asked, dialog, files) { cleared++ }
+    AskedDialog(asked, dialog, files, messages) { cleared++ }
     fun ask(what: Asked) {
         asked = what
         dialog.show()
@@ -189,6 +206,26 @@ fun StoragePage(
                         onClick = { navigator.navigate(OfflineThreadsKey) },
                     )
                 }
+                prefsItem {
+                    // Text and pictures together; what can go is chosen in a menu out of the size
+                    val bytes = size(now.messages + now.messagePictures)
+                    val clearPictures = stringResource(R.string.storage_clear_pictures)
+                    val clearChats = stringResource(R.string.storage_clear_chats)
+                    val actions = buildList {
+                        if (now.messagePictures > 0) add(ContextMenuItem(Symbols.Image, clearPictures) { ask(Asked.ClearMessagePictures) })
+                        if (now.messages > 0) add(ContextMenuItem(Symbols.Delete, clearChats) { ask(Asked.ClearChats) })
+                    }
+                    val menu = rememberMenuTriggerState()
+                    Box(modifier = if (actions.isEmpty()) Modifier else Modifier.clickMenu(items = { actions }, state = menu)) {
+                        TextPref(
+                            title = stringResource(R.string.title_private_chats),
+                            darkenOnDisable = false,
+                            trailingContent = {
+                                if (actions.isEmpty()) Value(bytes) else PrefsChoiceValue(text = bytes, modifier = Modifier.menuAnchor(menu))
+                            },
+                        )
+                    }
+                }
             }
             prefsGroup(header = { GroupHeader(stringResource(R.string.storage_group_other)) }) {
                 prefsItem {
@@ -214,7 +251,7 @@ fun StoragePage(
 
 /** The confirmation for what was [asked], doing it once confirmed; [done] once it is. */
 @Composable
-private fun AskedDialog(asked: Asked?, dialog: DialogState, files: AutoMaskFiles, done: () -> Unit) {
+private fun AskedDialog(asked: Asked?, dialog: DialogState, files: AutoMaskFiles, messages: StorageMessagesViewModel, done: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val what = asked ?: return
@@ -231,6 +268,14 @@ private fun AskedDialog(asked: Asked?, dialog: DialogState, files: AutoMaskFiles
                     AppStorage.clearCache(context)
                     done()
                 }
+                Asked.ClearMessagePictures -> scope.launch {
+                    messages.clearPictures()
+                    done()
+                }
+                Asked.ClearChats -> scope.launch {
+                    messages.clearMessages()
+                    done()
+                }
                 is Asked.Download -> files.start(what.ability)
                 is Asked.Delete -> scope.launch {
                     files.delete(what.ability)
@@ -241,7 +286,7 @@ private fun AskedDialog(asked: Asked?, dialog: DialogState, files: AutoMaskFiles
         },
         confirmText = stringResource(
             when (what) {
-                Asked.ClearCache, Asked.ClearAll -> R.string.button_clear
+                Asked.ClearCache, Asked.ClearMessagePictures, Asked.ClearChats, Asked.ClearAll -> R.string.button_clear
                 is Asked.Download -> R.string.storage_download
                 is Asked.Delete -> R.string.storage_delete
             },
@@ -250,6 +295,8 @@ private fun AskedDialog(asked: Asked?, dialog: DialogState, files: AutoMaskFiles
             Text(
                 when (what) {
                     Asked.ClearCache -> stringResource(R.string.storage_clear_cache_confirm)
+                    Asked.ClearMessagePictures -> stringResource(R.string.storage_clear_message_pictures_confirm)
+                    Asked.ClearChats -> stringResource(R.string.storage_clear_chats_confirm)
                     is Asked.Download -> stringResource(R.string.storage_download_confirm, name)
                     is Asked.Delete -> stringResource(R.string.storage_delete_confirm, name)
                     Asked.ClearAll -> stringResource(R.string.storage_clear_all_confirm)
@@ -260,6 +307,8 @@ private fun AskedDialog(asked: Asked?, dialog: DialogState, files: AutoMaskFiles
         Text(
             when (what) {
                 Asked.ClearCache -> stringResource(R.string.storage_clear_cache_note)
+                Asked.ClearMessagePictures -> stringResource(R.string.storage_clear_message_pictures_note)
+                Asked.ClearChats -> stringResource(R.string.storage_clear_chats_note)
                 is Asked.Download -> {
                     val download by files.state(what.ability).collectAsState()
                     stringResource(R.string.storage_download_note, size(missingBytes(download)))

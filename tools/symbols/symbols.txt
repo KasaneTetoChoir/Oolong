@@ -6,6 +6,7 @@ add
 add_to_home_screen
 align_vertical_top
 all_inclusive
+alternate_email
 arrow_back
 arrow_drop_down
 arrow_upward
@@ -64,10 +65,12 @@ keep fill
 keyboard
 layers
 link
+local_fire_department
 location_on
 mood
 more_horiz
 more_vert
+move_down
 no_accounts
 open_in_browser
 open_in_new
@@ -116,6 +119,7 @@ unfold_less
 unfold_more
 verified
 verified_user
+vertical_align_bottom
 vertical_align_top
 view_agenda
 visibility

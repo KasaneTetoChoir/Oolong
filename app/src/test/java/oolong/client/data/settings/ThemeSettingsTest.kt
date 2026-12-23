@@ -2,6 +2,7 @@ package oolong.client.data.settings
 
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import oolong.client.ui.designsystem.theme.ThemeUtil
@@ -87,6 +88,21 @@ class ThemeSettingsTest {
         val wallpaper = ThemeSettings.migrate(old(theme = "translucent", aside = "black", dynamic = true))
         assertFalse(wallpaper.isSystemColor)
         assertEquals("black", wallpaper.accent)
+    }
+
+    @Test
+    fun `old values of another type fall back rather than stop the app opening`() {
+        val prefs = mutablePreferencesOf().apply {
+            this[intPreferencesKey("theme")] = 2
+            this[intPreferencesKey("old_theme")] = 1
+            this[intPreferencesKey("dark_theme")] = 3
+            this[stringPreferencesKey("follow_system_night")] = "true"
+        }
+        assertEquals(ThemeSettings(), ThemeSettings.migrate(prefs))
+        val wallpaper = mutablePreferencesOf().apply { this[intPreferencesKey("translucent_primary_color")] = 0xFF0000 }
+        assertFalse(ThemeSettings.hasWallpaperColor(wallpaper))
+        ThemeSettings.moveWallpaperColor(wallpaper)
+        assertEquals(emptyMap(), wallpaper.asMap())
     }
 
     @Test

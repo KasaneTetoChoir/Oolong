@@ -25,8 +25,9 @@ class TiebaNetwork(
     private val sessionProvider: SessionProvider,
     private val networkInterceptors: List<Interceptor> = emptyList(),
     private val baseUrlOverride: HttpUrl? = null,
+    rootClient: OkHttpClient = OkHttpClient(),
 ) {
-    private val baseClient = OkHttpClient.Builder()
+    private val baseClient = rootClient.newBuilder()
         .connectTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .readTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .writeTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)

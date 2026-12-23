@@ -38,7 +38,9 @@ fun rememberMinuteClock(): State<Long> {
 fun relativeTime(timestamp: Long): String {
     val context = LocalContext.current
     val now = LocalNow.current?.value ?: System.currentTimeMillis()
-    return DateTimeUtils.getRelativeTimeString(context, timestamp, now)
+    return remember(context, timestamp, now) {
+        DateTimeUtils.getRelativeTimeString(context, timestamp, now)
+    }
 }
 
 /** [timestamp], in seconds or milliseconds, as when a thread last had a reply, kept up to date. */
@@ -46,5 +48,7 @@ fun relativeTime(timestamp: Long): String {
 fun repliedTime(timestamp: Long): String {
     val context = LocalContext.current
     val now = LocalNow.current?.value ?: System.currentTimeMillis()
-    return DateTimeUtils.getRepliedTimeString(context, timestamp, now)
+    return remember(context, timestamp, now) {
+        DateTimeUtils.getRepliedTimeString(context, timestamp, now)
+    }
 }

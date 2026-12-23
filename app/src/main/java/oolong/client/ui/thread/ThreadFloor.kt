@@ -1,7 +1,6 @@
 package oolong.client.ui.thread
 
 import android.content.Context
-import android.graphics.Typeface
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
@@ -11,7 +10,6 @@ import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,6 +32,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.Icon
 import androidx.compose.material.MaterialTheme
@@ -48,22 +47,31 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
@@ -81,15 +89,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
-import kotlinx.collections.immutable.persistentListOf
+import androidx.compose.ui.unit.toSize
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import oolong.client.R
+import oolong.client.data.emoticon.EmoticonUtil
 import oolong.client.media.ImageUtil
 import oolong.client.model.PhotoViewData
 import oolong.client.model.PicItem
@@ -113,6 +122,7 @@ import oolong.client.ui.designsystem.Reveal
 import oolong.client.ui.designsystem.ToggleIcon
 import oolong.client.ui.designsystem.condense
 import oolong.client.ui.designsystem.longPressMenu
+import oolong.client.ui.designsystem.rememberNumeralFontFamily
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.designsystem.theme.Symbols
 import oolong.client.ui.designsystem.trimToCharacters
@@ -161,6 +171,15 @@ private val NameToBody = 8.dp
 
 private val SubPostAvatarSize = 22.dp
 
+/** A reply's avatar on the replies' own page in the classic style, a size under a floor's. */
+private val SubPostFloorAvatarSize = 28.dp
+
+/** From the name to the text of a reply laid out as a floor, a little closer than a floor's. */
+private val SubPostFloorNameToBody = 6.dp
+
+/** Between replies laid out as floors. */
+private val SubPostFloorGap = 20.dp
+
 /** A reply's picture: at most this share of the text's width, and no taller than the cap. */
 private const val ReplyImageWidthFraction = 0.6f
 private val ReplyImageMaxHeight = 240.dp
@@ -200,6 +219,7 @@ private val StickyEndGap = 40.dp
  * @param stickBelow where the visible top chrome ends, in pixels from the end of the list's top
  * padding, for the avatar to stick below
  * @param startsRule whether this is the first floor of the list, where the rule starts at the avatar
+ * @param showFloor whether the avatar carries the floor's number, which a page titled with it leaves off
  */
 @Composable
 fun ThreadFloor(
@@ -212,6 +232,7 @@ fun ThreadFloor(
     modifier: Modifier = Modifier,
     stickBelow: () -> Int = { 0 },
     startsRule: Boolean = false,
+    showFloor: Boolean = true,
     isStoreMark: Boolean = false,
     canDelete: Boolean = false,
     photoViewData: (PostContent.Image) -> PhotoViewData? = { null },
@@ -235,18 +256,24 @@ fun ThreadFloor(
     var badgeHeight by remember { mutableIntStateOf(0) }
     // Where the replies sit, for the branches to reach them, by reply id
     var floorCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    val ownScope = rememberCoroutineScope()
-    val coroutineScope = listScope ?: ownScope
+    val coroutineScope = listScope ?: rememberCoroutineScope()
     val branches = remember { mutableStateMapOf<Long, LayoutCoordinates>() }
     val replyCenter = replyLineCenter()
     val hasReplies = post.subPostCount > 0 && post.subPosts.isNotEmpty()
+    // How far the avatar has slid down a long floor to stay in sight, read while drawing
+    val stickyEndGap = with(LocalDensity.current) { StickyEndGap.roundToPx() }
+    val badgeShift: () -> Float = {
+        val info = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
+        val room = (floorHeight - badgeHeight - stickyEndGap).coerceAtLeast(0)
+        if (info == null) 0f else (stickBelow() - info.offset).coerceIn(0, room).toFloat()
+    }
     BlockableContent(
         block = item.block,
         tip = { reason, onShow ->
             BlockTip(
                 reason = reason,
                 onShow = onShow,
-                label = stringResource(id = R.string.block_tip_floor, post.floor),
+                label = if (post.floor > 0) stringResource(id = R.string.block_tip_floor, post.floor) else stringResource(id = R.string.block_tip_label),
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
         },
@@ -260,25 +287,43 @@ fun ThreadFloor(
         ) {
             // The classic style keeps replies in a block of their own, with no rule to hang them off
             if (style == SubPostStyle.Timeline) {
-                Canvas(modifier = Modifier.matchParentSize()) {
-                    val x = (GutterStart + Gutter / 2).toPx()
-                    val top = if (startsRule) (FloorTop + FloorAvatarSize / 2).toPx() else 0f
-                    val floor = floorCoordinates
-                    // One path, so a branch leaving the rule doesn't paint over it a second time
-                    val path = Path().apply {
-                        moveTo(x, top)
-                        lineTo(x, size.height)
-                        if (floor != null && floor.isAttached) {
-                            branches.values.forEach { reply ->
-                                if (reply.isAttached) {
-                                    val y = floor.localPositionOf(reply, Offset.Zero).y + replyCenter.toPx()
-                                    branch(x, y, (GutterStart + Gutter).toPx(), BranchRadius.toPx())
+                Spacer(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .drawWithCache {
+                            val path = Path()
+                            val stroke = Stroke(RuleWidth.toPx())
+                            val x = (GutterStart + Gutter / 2).toPx()
+                            val endX = (GutterStart + Gutter).toPx()
+                            val radius = BranchRadius.toPx()
+                            val replyCenterPx = replyCenter.toPx()
+                            onDrawBehind {
+                                val top = if (startsRule) (FloorTop + FloorAvatarSize / 2).toPx() else 0f
+                                // The rule stops at the avatar and goes on under its tab, so nothing
+                                // needs painting over it, which a translucent theme couldn't do
+                                val badgeTop = FloorTop.toPx() + badgeShift()
+                                val badgeBottom = badgeTop + badgeHeight
+                                val floor = floorCoordinates
+                                // One path, so a branch leaving the rule doesn't paint over it a second time
+                                path.reset()
+                                if (top < badgeTop) {
+                                    path.moveTo(x, top)
+                                    path.lineTo(x, badgeTop)
                                 }
+                                path.moveTo(x, maxOf(top, badgeBottom))
+                                path.lineTo(x, size.height)
+                                if (floor != null && floor.isAttached) {
+                                    branches.values.forEach { reply ->
+                                        if (reply.isAttached) {
+                                            val y = floor.localPositionOf(reply, Offset.Zero).y + replyCenterPx
+                                            path.branch(x, y, endX, radius)
+                                        }
+                                    }
+                                }
+                                drawPath(path, rule, style = stroke)
                             }
-                        }
-                    }
-                    drawPath(path, rule, style = Stroke(RuleWidth.toPx()))
-                }
+                        },
+                )
             }
             Column(modifier = Modifier.padding(start = GutterStart, end = 16.dp)) {
                 Box(
@@ -352,15 +397,13 @@ fun ThreadFloor(
             }
             FloorBadge(
                 post = post,
+                // The server's pick of replies leaves their floors out
+                showFloor = showFloor && post.floor > 0,
                 onClick = { onEvent(ThreadEvent.OpenUser(post.author.id)) },
                 modifier = Modifier
                     .padding(start = GutterStart, top = FloorTop)
                     .width(Gutter)
-                    .offset {
-                        val info = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
-                        val room = floorHeight - badgeHeight - StickyEndGap.roundToPx()
-                        IntOffset(0, if (info == null) 0 else (stickBelow() - info.offset).coerceIn(0, room.coerceAtLeast(0)))
-                    }
+                    .graphicsLayer { translationY = badgeShift() }
                     .onSizeChanged { badgeHeight = it.height },
             )
         }
@@ -372,19 +415,34 @@ fun ThreadFloor(
  * past the avatar, up to the gutter, and past that gets smaller, keeping to one line.
  */
 @Composable
-private fun FloorBadge(post: Post, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun FloorBadge(post: Post, showFloor: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val background = ExtendedTheme.colors.background
+    // Where the tab is, in the avatar's own place, to cut out of it
+    var tab by remember { mutableStateOf<Rect?>(null) }
+    var avatarAt by remember { mutableStateOf(Offset.Zero) }
     Box(modifier = modifier, contentAlignment = Alignment.TopCenter) {
         Box(contentAlignment = Alignment.BottomCenter) {
             // Pressed, the avatar sinks in as other small buttons do
             val press = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
+                    .onPlaced { avatarAt = it.positionInParent() }
+                    // The tab sits in a gap cut out of the avatar, which shows what is under the
+                    // floor, a translucent theme's wallpaper too, rather than a ring painted over it
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        val cut = tab?.takeIf { showFloor } ?: return@drawWithContent
+                        val outline = SmoothCornerShape.Capsule.createOutline(cut.size, layoutDirection, this)
+                        translate(cut.left - avatarAt.x, cut.top - avatarAt.y) {
+                            drawOutline(outline, Color.Black, blendMode = BlendMode.Clear)
+                        }
+                    }
                     .pressScale(press)
                     .clip(CircleShape)
                     .background(background)
                     .clickable(interactionSource = press, indication = PressFeedback.overlay(CircleShape), onClick = onClick)
-                    .padding(bottom = 8.dp),
+                    .padding(bottom = if (showFloor) 8.dp else 0.dp),
             ) {
                 Avatar(
                     data = StringUtil.getAvatarUrl(post.author.portrait),
@@ -393,11 +451,12 @@ private fun FloorBadge(post: Post, onClick: () -> Unit, modifier: Modifier = Mod
                     contentDescription = post.author.nameShow.ifEmpty { post.author.name },
                 )
             }
+            if (!showFloor) return@Box
             // Outside the avatar's clip, so it can be wider than the avatar
             Box(
                 modifier = Modifier
                     .widthIn(max = Gutter)
-                    .background(background, SmoothCornerShape.Capsule)
+                    .onPlaced { tab = Rect(it.positionInParent(), it.size.toSize()) }
                     .padding(2.dp)
                     .background(ExtendedTheme.colors.chip, SmoothCornerShape.Capsule)
                     .padding(horizontal = 5.dp),
@@ -412,7 +471,11 @@ private fun FloorBadge(post: Post, onClick: () -> Unit, modifier: Modifier = Mod
                         lineHeight = 14.sp,
                     ),
                     maxLines = 1,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 12.sp, stepSize = 0.5.sp),
+                    autoSize = if (post.floor >= 1000) {
+                        TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 12.sp, stepSize = 0.5.sp)
+                    } else {
+                        null
+                    },
                 )
             }
         }
@@ -446,6 +509,7 @@ private fun FloorBody(
                     userLevel = author.level,
                     isLz = author.id == options.threadAuthorId,
                     bawuType = author.bawuName(),
+                    onOpenLevel = { onEvent(ThreadEvent.OpenForumMember(author)) },
                     modifier = Modifier
                         .clickable { onEvent(ThreadEvent.OpenUser(author.id)) }
                         .trimToCharacters(15.sp),
@@ -531,10 +595,11 @@ private fun TimelineSubPosts(
                             subPost = subPost,
                             isLz = subPost.author.id == options.threadAuthorId,
                             onClick = { onEvent(ThreadEvent.OpenSubPosts(post, subPost.id)) },
+                            onAgree = { onEvent(ThreadEvent.AgreeSubPost(subPost)) },
                             menuItems = { subPostMenuItems(labels, context, post, subPost, options.hideReply, shortcuts, onEvent) },
                             foldLong = true,
-                            photoViewData = { image -> replyPhotoViewData(context, post, image) },
-                            imageLinks = true,
+                            photoViewData = { image -> replyPhotoViewData(context, post, subPost, image) },
+                            thumbnails = true,
                             trailing = if (collapseOnLast && subPost === subPosts.last()) {
                                 { CollapseLink(onCollapse!!) }
                             } else {
@@ -684,7 +749,7 @@ private fun ClassicSubPosts(
                 ClassicSubPostLine(
                     subPost = subPost,
                     isLz = subPost.author.id == options.threadAuthorId,
-                    photoViewData = { image -> replyPhotoViewData(context, post, image) },
+                    photoViewData = { image -> replyPhotoViewData(context, post, subPost, image) },
                     onClick = { onEvent(ThreadEvent.OpenSubPosts(post, subPost.id)) },
                     menuItems = { subPostMenuItems(labels, context, post, subPost, options.hideReply, shortcuts, onEvent) },
                 )
@@ -705,7 +770,10 @@ private fun ClassicSubPosts(
     }
 }
 
-/** A reply in the classic block: who, what and when in one paragraph, cut to a few lines. */
+/**
+ * A reply in the classic block: who, what and when in one paragraph, cut to a few lines. Its
+ * pictures are one link before when; there the words are cut, so that both still show.
+ */
 @Composable
 private fun ClassicSubPostLine(
     subPost: SubPost,
@@ -717,23 +785,26 @@ private fun ClassicSubPostLine(
     val colors = ExtendedTheme.colors
     val photoViewer = LocalPhotoViewer.current
     val photoFloors = LocalPhotoFloors.current
-    val text = rememberSubPostText(
-        subPost,
-        isLz,
-        nameColor = colors.textSecondary,
-        onImage = { image ->
-            val data = photoViewData(image)
-            if (data != null) photoViewer?.open(data, floors = photoFloors)
-        },
-    )
+    val images = remember(subPost.content) { subPost.content.filterIsInstance<PostContent.Image>() }
+    val currentPhotoViewData by rememberUpdatedState(photoViewData)
+    val pictures = rememberPicturesLink(images) {
+        currentPhotoViewData(images.first())?.let { photoViewer?.open(it, floors = photoFloors) }
+    }
     val time = relativeTime(subPost.time)
-    val paragraph = remember(text, time, colors.textSecondary) {
+    val text = rememberSubPostText(subPost, isLz, nameColor = colors.textSecondary)
+    val cut = rememberCutBefore(text, pictures, time, ClassicReplyLines)
+    val paragraph = remember(cut.shown, pictures, time, colors.textSecondary) {
         buildAnnotatedString {
-            append(text)
+            append(cut.shown)
+            if (pictures != null) {
+                append(" ")
+                append(pictures.text)
+            }
             // The time keeps to one line, wrapping whole when it must
             withStyle(SpanStyle(color = colors.textSecondary, fontSize = TextStyles.footnote.fontSize)) { append("  " + time.replace(' ', '\u00A0')) }
         }
     }
+    val lzInline = rememberLzInline(paragraph)
     Box(modifier = Modifier.fillMaxWidth().longPressMenu(items = menuItems, onClick = onClick)) {
         PbContentText(
             text = paragraph,
@@ -741,9 +812,20 @@ private fun ClassicSubPostLine(
             emoticonSize = 0.9f,
             overflow = TextOverflow.Ellipsis,
             maxLines = ClassicReplyLines,
-            inlineContent = mapOf("Lz" to lzChip()),
+            onTextLayout = cut.onTextLayout,
+            inlineContent = if (pictures == null) lzInline else lzInline + pictures.inline,
         )
     }
+}
+
+@Composable
+private fun rememberLzInline(text: AnnotatedString): Map<String, InlineTextContent> {
+    val hasLz = remember(text) {
+        text.getStringAnnotations(EmoticonUtil.INLINE_CONTENT_TAG, 0, text.length).any { it.item == "Lz" }
+    }
+    if (!hasLz) return emptyMap()
+    val chip = lzChip()
+    return remember(chip) { mapOf("Lz" to chip) }
 }
 
 @Composable
@@ -786,23 +868,137 @@ fun SubPostBranch(
     val replyCenter = replyLineCenter()
     // Drawn behind the row rather than as a part of it, so the row is as tall as the reply
     Row(
-        modifier = modifier.drawBehind {
-            rule ?: return@drawBehind
+        modifier = modifier.drawWithCache {
+            val path = Path()
+            val stroke = Stroke(RuleWidth.toPx())
             val x = Gutter.toPx() / 2
+            val endX = Gutter.toPx()
             val y = replyCenter.toPx()
             val r = BranchRadius.toPx()
-            val path = Path().apply {
+            onDrawBehind {
+                rule ?: return@onDrawBehind
+                path.reset()
                 if (rail) {
-                    moveTo(x, 0f)
-                    lineTo(x, if (last) y - r else size.height)
+                    path.moveTo(x, 0f)
+                    path.lineTo(x, if (last) y - r else size.height)
                 }
-                branch(x, y, Gutter.toPx(), r)
+                path.branch(x, y, endX, r)
+                drawPath(path, rule, style = stroke)
             }
-            drawPath(path, rule, style = Stroke(RuleWidth.toPx()))
         },
     ) {
         Spacer(modifier = Modifier.width(Gutter))
         content()
+    }
+}
+
+/** Draws a floor's rule down the whole of this, a row lined up with floors that the rule passes. */
+fun Modifier.floorRule(rule: Color?): Modifier = if (rule == null) {
+    this
+} else {
+    drawBehind {
+        val x = (GutterStart + Gutter / 2).toPx()
+        drawLine(rule, Offset(x, 0f), Offset(x, size.height), strokeWidth = RuleWidth.toPx())
+    }
+}
+
+/**
+ * A reply on the replies' own page in the classic style: a floor one size smaller, the avatar in
+ * the floor's gutter, then who, what and when, one under another, and pictures in full.
+ */
+@Composable
+fun SubPostFloor(
+    subPost: SubPost,
+    isLz: Boolean,
+    onClick: (() -> Unit)?,
+    menuItems: () -> List<ContextMenuItem>,
+    onAgree: () -> Unit,
+    onOpenUser: () -> Unit,
+    modifier: Modifier = Modifier,
+    photoViewData: (PostContent.Image) -> PhotoViewData? = { null },
+) {
+    val context = LocalContext.current
+    val colors = ExtendedTheme.colors
+    val images = remember(subPost.content) { subPost.content.filterIsInstance<PostContent.Image>() }
+    val landed = LocalLandedFloor.current
+    val glow = colors.accent.copy(alpha = LandedAlpha)
+    // The avatar centred in the gutter, as a floor's is; the press shows evenly round the reply
+    val avatarInset = (Gutter - SubPostFloorAvatarSize) / 2
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = GutterStart + avatarInset, end = 16.dp, bottom = SubPostFloorGap)
+            .outset(ReplyPressPad)
+            .drawWithCache {
+                val outline = Corners.md.createOutline(size, layoutDirection, this)
+                onDrawBehind {
+                    if (landed != null && landed.postId == subPost.id) {
+                        drawOutline(outline, glow, alpha = landed.glow.value.coerceIn(0f, 1f))
+                    }
+                }
+            }
+            .longPressMenu(items = menuItems, onClick = onClick, indication = PressFeedback.overlay(Corners.md))
+            .padding(ReplyPressPad),
+    ) {
+        // Its top level with the top of the name's characters
+        Avatar(
+            data = StringUtil.getAvatarUrl(subPost.author.portrait),
+            size = SubPostFloorAvatarSize,
+            contentDescription = subPost.author.nameShow.ifEmpty { subPost.author.name },
+            modifier = Modifier.clip(CircleShape).clickable(onClick = onOpenUser),
+        )
+        Spacer(modifier = Modifier.width(avatarInset))
+        Column(modifier = Modifier.weight(1f)) {
+            ProvideTextStyle(TextStyles.nameCompact.copy(color = colors.text)) {
+                UserNameText(
+                    userName = StringUtil.getUsernameAnnotatedString(context, subPost.author.name, subPost.author.nameShow),
+                    userLevel = 0,
+                    isLz = isLz,
+                    modifier = Modifier
+                        .clickable(onClick = onOpenUser)
+                        .trimToCharacters(TextStyles.nameCompact.fontSize),
+                )
+            }
+            val text = rememberSubPostText(subPost, isLz = false, withName = false)
+            if (text.isNotBlank()) {
+                Spacer(modifier = Modifier.height(SubPostFloorNameToBody))
+                PbContentText(
+                    text = text,
+                    style = TextStyles.reply.copy(color = colors.text),
+                    emoticonSize = 0.9f,
+                    modifier = Modifier.trimToCharacters(TextStyles.reply.fontSize),
+                )
+            }
+            images.forEach { image ->
+                PostImage(
+                    image = image,
+                    photoViewData = photoViewData(image),
+                    size = Modifier
+                        .padding(top = 8.dp)
+                        .fillMaxWidth(ReplyImageWidthFraction)
+                        .wrapContentWidth(Alignment.Start)
+                        .heightIn(max = ReplyImageMaxHeight),
+                )
+            }
+            Row(modifier = Modifier.padding(top = ReplyToTime), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = listOfNotNull(
+                        relativeTime(subPost.time),
+                        shownIpLocation(subPost.author.ipLocation),
+                    ).joinToString(" · "),
+                    style = TextStyles.footnote,
+                    color = colors.textSecondary,
+                    modifier = Modifier.weight(1f).trimToCharacters(TextStyles.footnote.fontSize),
+                )
+                // The button pads its icon; shift it so the icon lines up with the text's right edge
+                PostAgreeBtn(
+                    hasAgreed = subPost.agree.agreed,
+                    agreeNum = subPost.agree.count,
+                    onClick = onAgree,
+                    modifier = Modifier.offset(x = 8.dp).overhanging(),
+                )
+            }
+        }
     }
 }
 
@@ -811,7 +1007,7 @@ fun SubPostBranch(
  * shows its likes, and with [foldLong] a long one shows its first lines and a link to the rest; on
  * the replies' own page it shows in full, with [onAgree] a like button. [trailing] ends the line
  * with when, after the likes. Its pictures, opened in the viewer with [photoViewData], follow the
- * text, or with [imageLinks] are links in it.
+ * text, or with [thumbnails] show as a row of small squares under it.
  */
 @Composable
 fun SubPostLine(
@@ -821,19 +1017,34 @@ fun SubPostLine(
     menuItems: () -> List<ContextMenuItem>,
     modifier: Modifier = Modifier,
     foldLong: Boolean = false,
-    onAgree: (() -> Unit)? = null,
+    onAgree: () -> Unit,
     trailing: (@Composable () -> Unit)? = null,
     photoViewData: (PostContent.Image) -> PhotoViewData? = { null },
-    imageLinks: Boolean = false,
+    thumbnails: Boolean = false,
 ) {
     val colors = ExtendedTheme.colors
-    val photoViewer = LocalPhotoViewer.current
-    val photoFloors = LocalPhotoFloors.current
-    val images = remember(subPost.content, imageLinks) {
-        if (imageLinks) emptyList() else subPost.content.filterIsInstance<PostContent.Image>()
-    }
-    Box(modifier = modifier.fillMaxWidth().longPressMenu(items = menuItems, onClick = onClick)) {
-        Column(modifier = Modifier.padding(bottom = ReplyGap)) {
+    val images = remember(subPost.content) { subPost.content.filterIsInstance<PostContent.Image>() }
+    // The space under it parts it from the next; the press shows evenly round the reply instead,
+    // and so does the light when it is the reply landed on
+    val landed = LocalLandedFloor.current
+    val glow = ExtendedTheme.colors.accent.copy(alpha = LandedAlpha)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(bottom = ReplyGap)
+            .outset(ReplyPressPad)
+            .drawWithCache {
+                val outline = Corners.md.createOutline(size, layoutDirection, this)
+                onDrawBehind {
+                    if (landed != null && landed.postId == subPost.id) {
+                        drawOutline(outline, glow, alpha = landed.glow.value.coerceIn(0f, 1f))
+                    }
+                }
+            }
+            .longPressMenu(items = menuItems, onClick = onClick, indication = PressFeedback.overlay(Corners.md))
+            .padding(ReplyPressPad),
+    ) {
+        Column {
             Row(verticalAlignment = Alignment.Top) {
                 val center = replyLineCenter()
                 Avatar(
@@ -845,21 +1056,16 @@ fun SubPostLine(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 FoldingReplyText(
-                    text = rememberSubPostText(
-                        subPost,
-                        isLz,
-                        nameColor = colors.textSecondary,
-                        onImage = { image: PostContent.Image ->
-                            val data = photoViewData(image)
-                            if (data != null) photoViewer?.open(data, floors = photoFloors)
-                        }.takeIf { imageLinks },
-                    ),
+                    text = rememberSubPostText(subPost, isLz, nameColor = colors.textSecondary),
                     fold = foldLong,
                     key = subPost.id,
                     modifier = Modifier.weight(1f),
                 )
             }
-            images.forEach { image ->
+            if (thumbnails && images.isNotEmpty()) {
+                ReplyThumbnails(images, photoViewData, Modifier.padding(start = SubPostAvatarSize + 8.dp, top = 8.dp))
+            }
+            if (!thumbnails) images.forEach { image ->
                 PostImage(
                     image = image,
                     photoViewData = photoViewData(image),
@@ -883,28 +1089,13 @@ fun SubPostLine(
                     color = colors.textSecondary,
                     modifier = Modifier.weight(1f).trimToCharacters(TextStyles.footnote.fontSize),
                 )
-                if (onAgree != null) {
-                    // The button pads its icon; shift it so the icon lines up with the text's right edge
-                    PostAgreeBtn(
-                        hasAgreed = subPost.agree.agreed,
-                        agreeNum = subPost.agree.count,
-                        onClick = onAgree,
-                        modifier = Modifier.offset(x = 8.dp).overhanging(),
-                    )
-                } else if (subPost.agree.count > 0) {
-                    Icon(
-                        imageVector = Symbols.Favorite,
-                        contentDescription = stringResource(id = R.string.title_agree),
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = subPost.agree.count.getShortNumString(),
-                        style = TextStyles.footnote,
-                        color = colors.textSecondary,
-                    )
-                }
+                // The button pads its icon; shift it so the icon lines up with the text's right edge
+                PostAgreeBtn(
+                    hasAgreed = subPost.agree.agreed,
+                    agreeNum = subPost.agree.count,
+                    onClick = onAgree,
+                    modifier = Modifier.offset(x = 8.dp).overhanging(),
+                )
                 if (trailing != null) {
                     Spacer(modifier = Modifier.width(12.dp))
                     trailing()
@@ -924,28 +1115,32 @@ private fun FoldingReplyText(text: AnnotatedString, fold: Boolean, key: Long, mo
     var unfolded by rememberSaveable(key) { mutableStateOf(false) }
     // Where the paragraph is cut, found from a layout of it in full; null while it isn't cut
     var cut by remember(text) { mutableStateOf<Int?>(null) }
-    var measured by remember(text) { mutableStateOf(false) }
+    val checked = remember(text) { BooleanArray(1) }
     val folding = fold && !unfolded
     val more = stringResource(id = R.string.button_expand_reply)
-    val shown = cut?.takeIf { folding }?.let { end ->
-        buildAnnotatedString {
-            append(text.subSequence(0, end))
-            append("…")
-            // Styled as the link, which is otherwise underlined
-            val style = TextLinkStyles(SpanStyle(color = colors.accent, fontWeight = FontWeight.SemiBold))
-            withLink(LinkAnnotation.Clickable("expand", style) { unfolded = true }) { append(more) }
-        }
-    } ?: text
+    val shown = remember(text, cut, folding, colors.accent, more) {
+        cut?.takeIf { folding }?.let { end ->
+            buildAnnotatedString {
+                append(text.subSequence(0, end))
+                append("…")
+                // Styled as the link, which is otherwise underlined
+                val style = TextLinkStyles(SpanStyle(color = colors.accent, fontWeight = FontWeight.SemiBold))
+                withLink(LinkAnnotation.Clickable("expand", style) { unfolded = true }) { append(more) }
+            }
+        } ?: text
+    }
+    val lzInline = rememberLzInline(shown)
     val moreWidth = with(LocalDensity.current) { (TextStyles.reply.fontSize * (more.length + 1.5f)).toPx() }
     PbContentText(
         text = shown,
         style = TextStyles.reply.copy(color = colors.text),
         emoticonSize = 0.9f,
-        // Laid out once past the fold to tell whether it folds at all
-        maxLines = if (folding && !measured) FoldOverLines + 1 else Int.MAX_VALUE,
+        // Laid out once past the fold to tell whether it folds at all; texts <= FoldOverLines
+        // fit within FoldOverLines + 1 without needing a second recomposition or layout pass
+        maxLines = if (folding && cut == null) FoldOverLines + 1 else Int.MAX_VALUE,
         onTextLayout = { layout ->
-            if (folding && !measured) {
-                measured = true
+            if (folding && !checked[0]) {
+                checked[0] = true
                 if (layout.lineCount > FoldOverLines) {
                     val line = FoldToLines - 1
                     val y = (layout.getLineTop(line) + layout.getLineBottom(line)) / 2
@@ -954,7 +1149,7 @@ private fun FoldingReplyText(text: AnnotatedString, fold: Boolean, key: Long, mo
                 }
             }
         },
-        inlineContent = mapOf("Lz" to lzChip()),
+        inlineContent = lzInline,
         modifier = modifier.trimToCharacters(TextStyles.reply.fontSize),
     )
 }
@@ -995,6 +1190,7 @@ fun ThreadFirstPost(
                 isStoreMark = isStoreMark,
                 photoViewData = photoViewData,
                 onOpenUser = { onEvent(ThreadEvent.OpenUser(it)) },
+                onOpenLevel = { onEvent(ThreadEvent.OpenForumMember(post.author)) },
             )
             thread?.poll?.let { poll ->
                 PollCard(
@@ -1036,6 +1232,7 @@ fun ThreadFirstPost(
  * at reading size. Shared by the thread page and the peek at a thread from a list.
  *
  * @param onOpenUser opens the author's profile; null where the author can't be tapped
+ * @param onOpenLevel opens how the author stands in the forum; null where it can't be
  */
 @Composable
 fun FirstPostContent(
@@ -1045,6 +1242,7 @@ fun FirstPostContent(
     isStoreMark: Boolean = false,
     photoViewData: (PostContent.Image) -> PhotoViewData? = { null },
     onOpenUser: ((Long) -> Unit)? = null,
+    onOpenLevel: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val author = post.author
@@ -1079,6 +1277,7 @@ fun FirstPostContent(
                     userName = StringUtil.getUsernameAnnotatedString(context, author.name, author.nameShow),
                     userLevel = author.level,
                     bawuType = author.bawuName(),
+                    onOpenLevel = onOpenLevel,
                     modifier = Modifier
                         .weight(1f)
                         .clickable(enabled = onOpenUser != null) { onOpenUser?.invoke(author.id) },
@@ -1137,28 +1336,29 @@ private fun ActionPill(icon: ImageVector, text: String, active: Boolean, activeI
 
 /** The narrow display face the app uses for figures. */
 @Composable
-private fun rememberNumeralFamily(): FontFamily {
-    val context = LocalContext.current
-    return numeralFamily ?: FontFamily(Typeface.createFromAsset(context.assets, "bebas.ttf")).also { numeralFamily = it }
+private fun rememberNumeralFamily(): FontFamily = rememberNumeralFontFamily()
+
+/**
+ * [image] in the viewer, among the pictures of the reply [subPost] it is in: the thread's picture
+ * list doesn't have the replies' pictures.
+ */
+internal fun replyPhotoViewData(context: Context, post: Post, subPost: SubPost, image: PostContent.Image): PhotoViewData {
+    val images = subPost.content.filterIsInstance<PostContent.Image>()
+    return PhotoViewData(
+        picItems = images.mapIndexed { index, it ->
+            PicItem(
+                picId = it.id,
+                picIndex = index + 1,
+                url = ImageUtil.getUrl(context, true, it.originUrl, *it.urls.toTypedArray()),
+                originUrl = it.originUrl,
+                showOriginBtn = it.showOriginButton,
+                originSize = it.originSize,
+                postId = post.id,
+            )
+        }.toImmutableList(),
+        index = images.indexOf(image).coerceAtLeast(0),
+    )
 }
-
-/** Loaded once for every floor: loading it took about a millisecond each time a floor came in. */
-private var numeralFamily: FontFamily? = null
-
-/** A reply's picture alone in the viewer: the thread's picture list doesn't have the replies' pictures. */
-internal fun replyPhotoViewData(context: Context, post: Post, image: PostContent.Image) = PhotoViewData(
-    picItems = persistentListOf(
-        PicItem(
-            picId = image.id,
-            picIndex = 1,
-            url = ImageUtil.getUrl(context, true, image.originUrl, *image.urls.toTypedArray()),
-            originUrl = image.originUrl,
-            showOriginBtn = image.showOriginButton,
-            originSize = image.originSize,
-            postId = post.id,
-        ),
-    ),
-)
 
 /** Where the middle of a reply's first line is, from the top of its characters. */
 @Composable
@@ -1178,16 +1378,25 @@ private fun Modifier.overhanging(at: Dp? = null): Modifier = layout { measurable
 /** How far a link's press shows past its words, all round. */
 private val LinkPressPad = 8.dp
 
+/** How far a reply's press shows past it, all round: half the space between replies. */
+private val ReplyPressPad = 8.dp
+
+/**
+ * Lays this out [pad] larger all round than the room it takes, which stays as set: what follows
+ * draws and takes touches out there, as a press shown round something rather than at its edges.
+ */
+private fun Modifier.outset(pad: Dp): Modifier = layout { measurable, constraints ->
+    val px = pad.roundToPx()
+    val placeable = measurable.measure(constraints.offset(2 * px, 2 * px))
+    layout(placeable.width - 2 * px, placeable.height - 2 * px) { placeable.place(-px, -px) }
+}
+
 /**
  * Makes this a link that can be pressed anywhere within [LinkPressPad] of its words, and shows the
  * press there, while it takes only the room of its words: the space around it stays as set.
  */
 private fun Modifier.linkPress(onClick: () -> Unit): Modifier = this
-    .layout { measurable, constraints ->
-        val pad = LinkPressPad.roundToPx()
-        val placeable = measurable.measure(constraints.offset(2 * pad, 2 * pad))
-        layout(placeable.width - 2 * pad, placeable.height - 2 * pad) { placeable.place(-pad, -pad) }
-    }
+    .outset(LinkPressPad)
     .clickable(interactionSource = null, indication = PressFeedback.overlay(Corners.sm), onClick = onClick)
     .padding(LinkPressPad)
 

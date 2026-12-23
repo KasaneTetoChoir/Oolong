@@ -18,10 +18,16 @@ fun Navigator.navigateToThread(thread: ThreadSummary, key: ThreadKey = thread.ke
 /** Where opening [this] thread from a list goes. */
 fun ThreadSummary.key() = ThreadKey(threadId, forum.id)
 
-/** What the page opened at this key asks for. */
-fun ThreadKey.query() = ThreadQuery(
+/**
+ * What the page opened at this key asks for: in its own order if it has one, otherwise in
+ * [defaultSort], or from the oldest floor when it opens at a floor.
+ */
+fun ThreadKey.query(defaultSort: ThreadSort = ThreadSort.OldestFirst) = ThreadQuery(
     threadId = threadId,
-    sort = ThreadSort.entries.firstOrNull { it.value == sortType } ?: ThreadSort.OldestFirst,
+    sort = sortType?.let { sort -> ThreadSort.entries.firstOrNull { it.value == sort } }
+        // A saved copy has no server's pick
+        ?: defaultSort.takeIf { postId == 0L && !(offline && it == ThreadSort.Hottest) }
+        ?: ThreadSort.OldestFirst,
     seeLz = seeLz,
     forumId = forumId,
     fromStore = from == ThreadPageFrom.FROM_STORE,

@@ -1,6 +1,7 @@
 package oolong.client.ui.designsystem
 
 import androidx.compose.animation.rememberSplineBasedDecay
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,7 +22,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +59,14 @@ import kotlin.math.roundToInt
  * by this much instead of just the navigation bar.
  */
 val LocalChromePadding = staticCompositionLocalOf { PaddingValues(0.dp) }
+
+private val LocalSharedScaffoldGlass = staticCompositionLocalOf<GlassSource?> { null }
+
+/** Z-index of a child [GlassScaffold] participating in its parent's shared Haze source. */
+internal val LocalSharedHazeZIndex = staticCompositionLocalOf { 0f }
+
+/** When true, a child [GlassScaffold] temporarily stops registering its content in the shared Haze source. */
+internal val LocalSuppressSharedHaze = staticCompositionLocalOf { false }
 
 private enum class GlassScaffoldSlot { Content, TopBar, Fab, Snackbar, Floating }
 
@@ -107,6 +118,7 @@ fun GlassScaffold(
     contentColor: Color = contentColorFor(backgroundColor),
     overlay: @Composable () -> Unit = {},
     sampleContent: Boolean = true,
+    shareContentHaze: Boolean = false,
     largeTitle: Boolean = false,
     pageScroll: PageScrollState = rememberPageScrollState(),
     content: @Composable (PaddingValues) -> Unit,
@@ -143,18 +155,33 @@ fun GlassScaffold(
         CompositionLocalProvider(LocalLargeTitle provides null, LocalPageScroll provides null, content = slot)
     }
     // On the translucent theme the page joins the wallpaper's state, under its own key, so the
-    // chrome blurs the wallpaper too but not the other pages sharing that state
+    // chrome blurs the wallpaper too but not the other pages sharing that state. Inside a parent
+    // scaffold that shares its haze (e.g. MainPage -> tab scaffolds), reuse the parent's HazeState
+    // so the scrolling feed is captured once instead of twice into two full-screen offscreen layers.
+    val sharedParent = LocalSharedScaffoldGlass.current
     val wallpaper = LocalWallpaperGlass.current
     val ownState = rememberHazeState()
-    val hazeState = wallpaper ?: ownState
+    val hazeState = sharedParent?.state ?: wallpaper ?: ownState
     val sourceKey = remember { Any() }
-    val glassSource = remember(hazeState) { GlassSource(hazeState, sourceKey.takeIf { wallpaper != null }) }
+    val glassSource = remember(hazeState, sharedParent, wallpaper) {
+        sharedParent ?: GlassSource(hazeState, sourceKey.takeIf { wallpaper != null })
+    }
     val padding = remember { ScaffoldPadding() }
     // The bottom bar's height, as the floating group that holds it with the overlay measured it.
     // Not an alignment line: one read from the group stopped what is in it from moving while its
     // size stayed, as a row scrolled sideways, under the app's lookahead.
     val bottomBarHeightState = remember { mutableIntStateOf(0) }
-    val topBarEdge = remember { GlassTopBarEdge() }
+    val glassTier = currentGlassTier()
+    val sharedZIndex = if (sharedParent != null) LocalSharedHazeZIndex.current else 0f
+    val suppressCapture = sharedParent != null && LocalSuppressSharedHaze.current
+    val captureContent = sampleContent && !suppressCapture && glassTier != GlassTier.Solid
+    // Drawn inside what the chrome samples, so it shows through the glass: under a shared parent, and
+    // over the wallpaper when opaque (the reader's paper), where it would otherwise see the wallpaper
+    val contentDrawsBackground = captureContent &&
+        ((sharedParent != null && backgroundColor.alpha > 0f) || (wallpaper != null && backgroundColor.alpha >= 1f))
+    val canHostTopBarBackground = captureContent && wallpaper == null && chromeStyle != ChromeStyle.Classic
+    val topBarEdge = remember { GlassTopBarEdge(canHostTopBarBackground) }
+    SideEffect { topBarEdge.canHostBackground = canHostTopBarBackground }
     val chromePadding = LocalChromePadding.current
     // Messages stand over the bottom chrome of the pages on screen
     val toastFloors = LocalToastFloors.current
@@ -183,7 +210,7 @@ fun GlassScaffold(
                 }
                 // Which way the content is going, for what follows that rather than where it is
                 .nestedScroll(pageScroll.scrollWatcher),
-            color = backgroundColor,
+            color = if (contentDrawsBackground) Color.Transparent else backgroundColor,
             contentColor = contentColor,
         ) {
             SubcomposeLayout { constraints ->
@@ -237,14 +264,40 @@ fun GlassScaffold(
                 padding.bottom = bottom.toDp()
 
                 val contentPlaceables = subcompose(GlassScaffoldSlot.Content) {
+                    val childShared = if (shareContentHaze) glassSource else null
+                    val innerBlurState = rememberHazeState()
+                    val innerBlurSource = remember(innerBlurState) { GlassSource(innerBlurState) }
+                    val innerNeedsCapture by remember(topBarEdge, pageScroll) {
+                        derivedStateOf { topBarEdge.hosted && (pageScroll.blended { it.toFloat() } ?: 1f) > 0f }
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .then(if (sampleContent) Modifier.hazeSource(hazeState, key = glassSource.key) else Modifier)
+                            .then(
+                                if (captureContent) {
+                                    Modifier.hazeSource(hazeState, zIndex = sharedZIndex, key = glassSource.key)
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .then(if (contentDrawsBackground) Modifier.background(backgroundColor) else Modifier)
                     ) {
-                        page {
-                            content(padding)
-                            if (largeTitleState != null) LargeTitleAnchorBox(largeTitleState, pageScroll, padding)
+                        CompositionLocalProvider(LocalSharedScaffoldGlass provides childShared) {
+                            page {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .then(if (innerNeedsCapture) Modifier.hazeSource(innerBlurState) else Modifier)
+                                ) {
+                                    content(padding)
+                                    if (largeTitleState != null) LargeTitleAnchorBox(largeTitleState, pageScroll, padding)
+                                }
+                                if (topBarEdge.hosted) {
+                                    CompositionLocalProvider(LocalGlassSource provides innerBlurSource) {
+                                        HostedTopBarBackground(topBarEdge)
+                                    }
+                                }
+                            }
                         }
                     }
                 }.map { it.measure(constraints) }

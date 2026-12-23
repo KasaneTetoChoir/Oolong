@@ -45,7 +45,7 @@ fun List<PbContent>.toPostContent(emoticons: EmoticonRegistry): ImmutableList<Po
 private fun PbContent.toTextSpan(): TextSpan? = when (type) {
     // 35: ad-like text, 40: keyword links in replies; both are shown as plain text
     0, 9, 27, 35, 40 -> TextSpan.Plain(text)
-    1 -> TextSpan.Link(text, link, actualHost = misleadingLinkHost(text, link))
+    1 -> TextSpan.Link(text, realAddress(link), actualHost = misleadingLinkHost(text, link))
     2 -> TextSpan.Emoticon(id = normalizeEmoticonId(text), name = c)
     4 -> TextSpan.Mention(text, uid)
     18 -> topicName(text, link)?.let { TextSpan.Topic(text, it) } ?: TextSpan.Plain(text)
@@ -98,16 +98,18 @@ private fun PbContent.size(): Pair<Int, Int> {
 internal fun picId(url: String): String =
     url.substringBefore('#').substringBefore('?').substringAfterLast('/').replace(".jpg", "")
 
-/**
- * Where [url] really goes when [text] reads as an address on another site, or null. Links out of
- * Tieba pass through its check page, which names the real address in `url`.
- */
+/** The address [url] leads to: links out of Tieba pass through its check page, which names it in `url`. */
+internal fun realAddress(url: String): String =
+    url.toHttpUrlOrNull()?.takeIf { it.encodedPath == "/mo/q/checkurl" }?.queryParameter("url")
+        ?.replace("http://https://", "https://")?.takeIf { it.toHttpUrlOrNull() != null } ?: url
+
+/** Whether [text] reads as a web address rather than as the name of one. */
+internal fun isAddressLike(text: String): Boolean = AddressLike.matches(text.trim())
+
+/** Where [url] really goes when [text] reads as an address on another site, or null. */
 internal fun misleadingLinkHost(text: String, url: String): String? {
     val shown = AddressLike.matchEntire(text.trim())?.groupValues?.get(1)?.lowercase() ?: return null
-    val target = url.toHttpUrlOrNull() ?: return null
-    val actual = target.takeIf { it.encodedPath == "/mo/q/checkurl" }?.queryParameter("url")
-        ?.replace("http://https://", "https://")?.toHttpUrlOrNull() ?: target
-    val host = actual.host.lowercase()
+    val host = realAddress(url).toHttpUrlOrNull()?.host?.lowercase() ?: return null
     return host.takeIf { !sameSite(it, shown) }
 }
 

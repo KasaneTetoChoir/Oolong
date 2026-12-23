@@ -185,7 +185,10 @@ class PersonalizedViewModel @Inject constructor(
             scope = viewModelScope,
             initialKey = 1,
             itemKey = { item: RecommendedThread -> item.thread.id },
-            normalize = { it.copy(thread = Threads(it.thread)) },
+            normalize = {
+                val latest = Threads(it.thread)
+                if (latest === it.thread) it else it.copy(thread = latest)
+            },
             refreshMode = RefreshMode.Prepend,
         ) { page ->
             val loaded = pager.value?.state?.value?.items.orEmpty()

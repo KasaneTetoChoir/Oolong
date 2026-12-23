@@ -33,7 +33,7 @@ data class BlockRuleState(
     val conditions: FlatCondition? get() = draft?.condition?.flat()
 
     /** Whether every test of the draft tests something, so it can be saved. */
-    val canSave: Boolean get() = draft?.condition?.isComplete == true
+    val canSave: Boolean get() = draft?.condition?.cleaned()?.isComplete == true
 }
 
 /** Making a rule, or changing one: its tests and the parts of its sentence. */

@@ -14,9 +14,14 @@ import androidx.room.RoomDatabase
         SearchHistoryEntity::class,
         ForumSearchHistoryEntity::class,
         OfflineThreadEntity::class,
+        PrivateMessageEntity::class,
+        PrivateChatEntity::class,
+        PrivateMessageCursorEntity::class,
+        PrivateOutboxEntity::class,
+        PrivateDraftEntity::class,
     ],
-    version = 7,
-    autoMigrations = [AutoMigration(from = 6, to = 7)],
+    version = 16,
+    autoMigrations = [AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10), AutoMigration(from = 10, to = 11), AutoMigration(from = 12, to = 13), AutoMigration(from = 14, to = 15), AutoMigration(from = 15, to = 16)],
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun accountDao(): AccountDao
@@ -26,6 +31,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun topForumDao(): TopForumDao
     abstract fun searchHistoryDao(): SearchHistoryDao
     abstract fun offlineThreadDao(): OfflineThreadDao
+    abstract fun privateMessageDao(): PrivateMessageDao
 
     companion object {
         const val NAME = "app.db"

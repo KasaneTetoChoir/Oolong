@@ -1,6 +1,5 @@
 package oolong.client.ui.reply
 
-import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,6 +38,7 @@ import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -57,7 +57,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
-import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Outline
@@ -87,7 +86,10 @@ import oolong.client.data.settings.SettingKeys
 import oolong.client.data.settings.rememberSettings
 import oolong.client.ui.designsystem.LocalPressedByGlass
 import oolong.client.ui.designsystem.MyBackHandler
+import oolong.client.ui.designsystem.SheetDragHandle
+import oolong.client.ui.designsystem.blurEffect
 import oolong.client.ui.designsystem.floatingGlass
+import oolong.client.ui.designsystem.glassGroup
 import oolong.client.ui.designsystem.isGlassAvailable
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.core.designsystem.theme.LocalReduceMotion
@@ -210,10 +212,10 @@ fun ReplyChrome(
         // The keyboard is asked for at that moment but reports its height only once it moves, so
         // the panel holds until the keyboard is up, or briefly when no keyboard comes
         var holdingPanel by remember { mutableStateOf(false) }
-        if (panelShown) {
-            if (!holdingPanel) holdingPanel = true
-        } else if (holdingPanel && imeTarget > 0 && imeBottom >= imeTarget) {
-            holdingPanel = false
+        val effectiveHoldingPanel = when {
+            panelShown -> true
+            holdingPanel && imeTarget > 0 && imeBottom >= imeTarget -> false
+            else -> holdingPanel
         }
         val currentImeTarget by rememberUpdatedState(imeTarget)
         LaunchedEffect(panelShown) {
@@ -224,11 +226,16 @@ fun ReplyChrome(
         }
         // Closed with the panel up, the panel slides down the way the keyboard would, with the
         // composer on it going back into its capsule, instead of vanishing in one frame
-        val panelHeld = composing && (panelShown || holdingPanel)
+        val panelHeld = composing && (panelShown || effectiveHoldingPanel)
         var panelLeaving by remember { mutableStateOf(false) }
-        var panelWasHeld by remember { mutableStateOf(false) }
-        if (panelWasHeld && !composing && !panelLeaving) panelLeaving = true
-        panelWasHeld = panelHeld
+        val panelWasHeld = remember { PanelStateRef(false) }
+        val startPanelLeaving = panelWasHeld.value && !composing && !panelLeaving
+        val effectivePanelLeaving = panelLeaving || startPanelLeaving
+        SideEffect {
+            if (holdingPanel != effectiveHoldingPanel) holdingPanel = effectiveHoldingPanel
+            if (startPanelLeaving) panelLeaving = true
+            panelWasHeld.value = panelHeld
+        }
         LaunchedEffect(panelLeaving) {
             if (!panelLeaving) return@LaunchedEffect
             try {
@@ -238,7 +245,7 @@ fun ReplyChrome(
                 lowered.snapTo(0f)
             }
         }
-        val panelUp = panelHeld || panelLeaving
+        val panelUp = panelHeld || effectivePanelLeaving
         // The composer sits on the keyboard, following it frame by frame as it slides, or on the
         // panel that takes its place, which is as tall as the keyboard last was
         val keyboardTop = when {
@@ -359,7 +366,8 @@ fun ReplyChrome(
                         if (hidden < 1f) placeable.place(0, ((ReplyChromeBarHeight + 24.dp).toPx() * hidden).roundToInt())
                     }
                 }
-                .graphicsLayer(),
+                .graphicsLayer()
+                .glassGroup(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (replyCapsule != null) {
@@ -579,11 +587,7 @@ fun ReplyChrome(
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(width = 36.dp, height = 4.dp)
-                            .background(colors.textDisabled.copy(alpha = 0.5f), CapsuleShape)
-                    )
+                    SheetDragHandle(color = colors.textDisabled.copy(alpha = 0.5f))
                 }
             }
             val fullNow = fullProgress.value
@@ -917,17 +921,12 @@ private fun LayoutCoordinates.boundsIn(container: LayoutCoordinates?): Rect =
     if (container == null || !container.isAttached || !isAttached) Rect.Zero
     else container.localBoundingBoxOf(this, clipBounds = false)
 
-internal fun blurEffect(radius: Float) =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && radius > 0.5f) {
-        BlurEffect(radius, radius)
-    } else null
-
 /**
  * The keyboard's height the last time it showed, so a panel in its place matches it. Taken only
  * once the keyboard has settled, not while it slides in or out.
  */
 @Composable
-private fun rememberImeHeight(imeBottom: Int, imeTarget: Int): Int {
+internal fun rememberImeHeight(imeBottom: Int, imeTarget: Int): Int {
     val settings = rememberSettings()
     var height by remember { mutableStateOf(settings[SettingKeys.ImeHeight]) }
     LaunchedEffect(imeBottom, imeTarget) {
@@ -942,3 +941,5 @@ private fun rememberImeHeight(imeBottom: Int, imeTarget: Int): Int {
 /** The drag handle's height, compact and full screen. */
 private val HandleCompact = 20.dp
 private val HandleFull = 28.dp
+
+private class PanelStateRef<T>(var value: T)

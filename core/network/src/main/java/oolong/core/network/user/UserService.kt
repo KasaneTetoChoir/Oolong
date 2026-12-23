@@ -24,6 +24,9 @@ interface UserService {
 }
 
 interface UserFormService {
+    @POST("c/f/forum/getUserForumLevelInfo")
+    suspend fun forumMember(@Body body: RequestBody): ForumMemberResponse
+
     @POST("c/f/forum/like")
     suspend fun likedForums(@Body body: RequestBody): LikedForumsResponse
 
@@ -47,6 +50,35 @@ interface UserFormService {
 
     @POST("c/u/fans/page")
     suspend fun fans(@Body body: RequestBody): FansResponse
+
+    @POST("c/u/follow/atSearchUserList")
+    suspend fun mentionable(@Body body: RequestBody): MentionableResponse
+}
+
+/** Users the account can mention: those it follows, or those whose names match a word. */
+@Serializable
+data class MentionableResponse(
+    @SerialName("user_list") val users: List<ListedUser> = emptyList(),
+)
+
+/** How a user stands in a forum. */
+@Serializable
+data class ForumMemberResponse(val data: Data? = null) {
+    @Serializable
+    data class Data(@SerialName("user_forum_info") val member: Member? = null)
+
+    @Serializable
+    data class Member(
+        @SerialName("is_follow") val followed: Int = 0,
+        @SerialName("follow_days") val followDays: Int = 0,
+        /** Days signed in to the forum in a row. */
+        @SerialName("sign_days") val signDays: Int = 0,
+        @SerialName("thread_num") val threadCount: Int = 0,
+        @SerialName("level_id") val level: Int = 0,
+        @SerialName("level_name") val levelName: String = "",
+        @SerialName("cur_score") val score: Int = 0,
+        @SerialName("levelup_score") val levelUpScore: Int = 0,
+    )
 }
 
 /** A page of the users someone follows. */

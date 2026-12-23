@@ -3,7 +3,6 @@ package oolong.client.data.settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 
@@ -18,7 +17,7 @@ fun rememberSettings(): Settings {
 @Composable
 fun <T> settingAsState(setting: Setting<T>): State<T> {
     val settings = rememberSettings()
-    return remember(settings, setting) { settings.flow(setting) }.collectAsState(initial = settings[setting])
+    return remember(settings, setting) { settings.stateOf(setting) }
 }
 
 /** [setting] as state that writes it when set, for a control that changes it. */

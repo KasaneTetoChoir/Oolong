@@ -26,7 +26,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -34,7 +33,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import oolong.client.R
 import oolong.client.data.offline.OfflineThreadInfo
-import oolong.client.data.thread.ThreadSort
 import oolong.client.model.Post
 import oolong.client.ui.designsystem.ConfirmDialog
 import oolong.client.ui.designsystem.GlassScaffold
@@ -70,25 +68,25 @@ fun ThreadScreen(
     chrome: ReplyChromeState = rememberReplyChromeState(),
     reply: ReplyComposer? = null,
 ) {
-    val coroutineScope = rememberCoroutineScope()
     val jumpDialog = rememberDialogState()
     val deleteDialog = rememberDialogState()
     var deleting by remember { mutableStateOf<Post?>(null) }
-    val newestFirst = state.query.sort == ThreadSort.NewestFirst
     val viewer = state.viewer.user
     val context = LocalContext.current
     val offlineEntry by rememberOfflineEntry(state.query.threadId)
 
-    val handleEvent: (ThreadEvent) -> Unit = { event ->
-        when (event) {
-            ThreadEvent.OpenMenu -> chrome.openMenu()
+    val handleEvent: (ThreadEvent) -> Unit = remember(onEvent, chrome, deleteDialog) {
+        { event ->
+            when (event) {
+                ThreadEvent.OpenMenu -> chrome.openMenu()
 
-            is ThreadEvent.DeletePost -> {
-                deleting = event.post
-                deleteDialog.show()
+                is ThreadEvent.DeletePost -> {
+                    deleting = event.post
+                    deleteDialog.show()
+                }
+
+                else -> onEvent(event)
             }
-
-            else -> onEvent(event)
         }
     }
 
@@ -109,14 +107,18 @@ fun ThreadScreen(
         // The bar's switches come as the reply header goes under the bar. Off screen, the header
         // is past when the list starts after it, as when the thread opened at a later floor
         val headerUnderBar = rememberScrollProgress(ReplyHeader, page = page)
-        val filterShown: () -> Float = {
-            val headerShown = listState.layoutInfo.visibleItemsInfo.any { it.index == THREAD_HEADER_INDEX }
-            when {
-                headerShown -> headerUnderBar.value
-                listState.firstVisibleItemIndex > THREAD_HEADER_INDEX -> 1f
-                else -> 0f
+        val filterShownState = remember(listState, headerUnderBar) {
+            derivedStateOf {
+                if (listState.firstVisibleItemIndex > THREAD_HEADER_INDEX) {
+                    1f
+                } else if (listState.layoutInfo.visibleItemsInfo.any { it.index == THREAD_HEADER_INDEX }) {
+                    headerUnderBar.value
+                } else {
+                    0f
+                }
             }
         }
+        val filterShown: () -> Float = remember(filterShownState) { { filterShownState.value } }
         GlassScaffold(
             pageScroll = page,
             scaffoldState = scaffoldState,
@@ -127,8 +129,8 @@ fun ThreadScreen(
                     filter = if (state.thread != null) {
                         {
                             ThreadFilterSwitches(
-                                seeLz = state.query.seeLz,
-                                newestFirst = state.query.sort == ThreadSort.NewestFirst,
+                                query = state.query,
+                                hasPick = state.hasPick,
                                 onEvent = handleEvent,
                                 shown = filterShown,
                             )
@@ -163,7 +165,8 @@ fun ThreadScreen(
                             ThreadMenu(
                                 seeLz = state.query.seeLz,
                                 stored = thread.isStored,
-                                newestFirst = newestFirst,
+                                query = state.query,
+                                hasPick = state.hasPick,
                                 currentPage = state.currentPage,
                                 totalPage = state.totalPage,
                                 onEvent = onEvent,
@@ -225,7 +228,7 @@ fun ThreadScreen(
         Text(
             text = stringResource(
                 id = R.string.message_confirm_delete,
-                deleting?.let { stringResource(id = R.string.tip_post_floor, it.floor) }
+                deleting?.let { if (it.floor > 0) stringResource(id = R.string.tip_post_floor, it.floor) else stringResource(id = R.string.this_reply) }
                     ?: stringResource(id = R.string.this_thread)
             )
         )
@@ -237,6 +240,12 @@ fun ThreadScreen(
         onValueChange = { newVal, _ -> "^[0-9]*$".toRegex().matches(newVal) },
         title = { Text(text = stringResource(id = R.string.title_jump_page)) },
     ) {
-        Text(text = stringResource(id = R.string.tip_jump_page, state.currentPage, state.totalPage))
+        Text(
+            text = if (state.currentPage > 0) {
+                stringResource(id = R.string.tip_jump_page, state.currentPage, state.totalPage)
+            } else {
+                stringResource(id = R.string.tip_total_pages, state.totalPage)
+            },
+        )
     }
 }

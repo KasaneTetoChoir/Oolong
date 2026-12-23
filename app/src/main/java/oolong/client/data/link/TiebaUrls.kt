@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.core.net.toUri
 import oolong.client.navigation.ForumKey
 import oolong.client.navigation.Key
+import oolong.client.navigation.SubPostsKey
 import oolong.client.navigation.ThreadKey
 
 /** Whether [host] is Tieba's: matched whole, so that a look-alike such as `tieba.baidu.com.example.com` is not. */
@@ -39,7 +40,7 @@ fun Uri.toTiebaKey(): Key? {
         "http", "https" -> when {
             !isTiebaHost(host) -> null
             path == "/f" || path == "/mo/q/m" -> thread("kz") ?: forum("kw", "word")
-            path.startsWith("/p/") -> path.substring(3).toLongOrNull()?.let { ThreadKey(it) }
+            path.startsWith("/p/") -> path.substring(3).toLongOrNull()?.let { uri.keyInThread(it) }
             else -> null
         }
 
@@ -55,3 +56,15 @@ fun Uri.toTiebaKey(): Key? {
         else -> null
     }
 }
+
+/** The floor (`pid`) or the reply in it (`cid`) this address of the thread [threadId] names, or the thread. */
+private fun Uri.keyInThread(threadId: Long): Key {
+    fun id(name: String) = getQueryParameter(name)?.toLongOrNull()?.takeIf { it > 0 }
+    val postId = id("pid") ?: return ThreadKey(threadId)
+    val subPostId = id("cid") ?: return ThreadKey(threadId, postId = postId, scrollToReply = true)
+    return SubPostsKey(threadId = threadId, postId = postId, subPostId = subPostId, loadFromSubPost = true)
+}
+
+/** The web address of a floor of a thread, or of the reply [subPostId] in it, which [toTiebaKey] reads back. */
+fun postUrl(threadId: Long, postId: Long, subPostId: Long = 0): String =
+    "https://tieba.baidu.com/p/$threadId?pid=$postId&cid=$subPostId#${if (subPostId != 0L) subPostId else postId}"

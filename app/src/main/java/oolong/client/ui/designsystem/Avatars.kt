@@ -39,13 +39,14 @@ import coil3.SingletonImageLoader
 import coil3.asImage
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.google.accompanist.drawablepainter.rememberDrawablePainter
 import oolong.client.R
 import oolong.client.data.history.Incognito
 import oolong.client.media.ImageUtil
+import oolong.client.media.avatarName
+import oolong.client.media.pictureName
 import oolong.client.ui.components.ShownPictures
-import oolong.client.ui.components.avatarName
-import oolong.client.ui.components.pictureName
 import oolong.client.ui.components.rememberImagePlaceholder
 import oolong.client.ui.designsystem.placeholder.PlaceholderHighlight
 import oolong.client.ui.designsystem.placeholder.fade
@@ -156,7 +157,9 @@ fun Avatar(
     val context = LocalContext.current
     val density = LocalDensity.current
     val name = remember(data) { data?.let { avatarName(it) ?: pictureName(it) } }
-    val model = remember(data, decodedAt, density, placeholderColor) {
+    // A smooth shape takes the picture as a paint, as ContentImage does; a circle stays a clip
+    val shaped = shape is SmoothCornerShape
+    val model = remember(data, decodedAt, density, placeholderColor, shaped) {
         ImageRequest.Builder(context)
             .data(data)
             // The same avatar, a user's or a forum's, drawn before at another size or address, shows until
@@ -164,6 +167,8 @@ fun Avatar(
             .placeholderMemoryCacheKey(name?.let { ShownPictures[it] })
             .placeholder(ColorDrawable(placeholderColor.toArgb()).asImage())
             .apply {
+                // Shaped avatars paint directly via PictureBrush, so skip Coil's redundant crossfade tick
+                if (shaped) crossfade(false)
                 if (decodedAt != null) {
                     val px = with(density) { decodedAt.roundToPx() }
                     size(px, px)
@@ -171,38 +176,34 @@ fun Avatar(
             }
             .build()
     }
-    // A smooth shape takes the picture as a paint, as ContentImage does; a circle stays a clip
-    val shaped = shape is SmoothCornerShape
-    var shown by remember(data, shaped) {
-        mutableStateOf(
-            if (shaped) {
+    val shownState = if (shaped) {
+        remember(data) {
+            mutableStateOf(
                 name?.let { ShownPictures[it] }?.let { (SingletonImageLoader.get(context).memoryCache?.get(it)?.image as? BitmapImage)?.bitmap }
-            } else {
-                null
-            }
-        )
-    }
-    var animated by remember(data) { mutableStateOf(false) }
+            )
+        }
+    } else null
+    val animatedState = if (shaped) remember(data) { mutableStateOf(false) } else null
     AsyncImage(
         model = model,
         error = placeholder,
         onSuccess = { state ->
             name?.let { ShownPictures[it] = state.result.memoryCacheKey }
-            if (shaped) {
+            if (shownState != null && animatedState != null) {
                 val image = state.result.image
-                shown = (image as? BitmapImage)?.bitmap
-                animated = image !is BitmapImage
+                shownState.value = (image as? BitmapImage)?.bitmap
+                animatedState.value = image !is BitmapImage
             }
         },
-        onError = if (shaped) {
-            { shown = null }
+        onError = if (shownState != null) {
+            { shownState.value = null }
         } else {
             null
         },
         contentDescription = contentDescription,
         contentScale = ContentScale.Crop,
-        modifier = if (shaped) {
-            modifier.shapedPicture(shape, ContentScale.Crop, null) { ShapedPicture(shown, animated, placeholderColor) }
+        modifier = if (shownState != null && animatedState != null) {
+            modifier.shapedPicture(shape, ContentScale.Crop, null) { ShapedPicture(shownState.value, animatedState.value, placeholderColor) }
         } else {
             modifier.clip(shape)
         },

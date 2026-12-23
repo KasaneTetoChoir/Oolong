@@ -114,16 +114,19 @@ private fun redraw(
     repeat(4) {
         val bitmap = shrink(source, format, width, height, scale, orientation)
         try {
-            var bytes = ByteArray(0)
+            val baos = ByteArrayOutputStream()
+            var encodedSize = 0
             for (quality in Qualities) {
-                bytes = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray()
-                if (bytes.size <= maxBytes) {
-                    output.writeBytes(bytes)
+                baos.reset()
+                bitmap.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+                encodedSize = baos.size()
+                if (encodedSize <= maxBytes) {
+                    output.outputStream().use { baos.writeTo(it) }
                     return UploadPicture(output, bitmap.width, bitmap.height)
                 }
             }
             // Still too large at the lowest quality: fewer pixels, by about as much as it is over
-            scale *= sqrt(maxBytes.toDouble() / bytes.size) * 0.9
+            scale *= sqrt(maxBytes.toDouble() / encodedSize) * 0.9
         } finally {
             bitmap.recycle()
         }

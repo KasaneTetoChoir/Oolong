@@ -31,7 +31,7 @@ class HistoryMigrationTest {
         val file = folder.newFile("app.db").also { it.delete() }
         createDatabase(file, 4, *statements)
         return Room.databaseBuilder(context, AppDatabase::class.java, file.absolutePath)
-            .addMigrations(migration4To5(prefs), migration5To6(prefs))
+            .addMigrations(migration4To5(prefs), migration5To6(prefs), MIGRATION_11_12, MIGRATION_13_14)
             .build()
             .also { database = it }
     }

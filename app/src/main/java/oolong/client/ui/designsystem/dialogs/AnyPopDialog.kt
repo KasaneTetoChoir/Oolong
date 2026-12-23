@@ -3,7 +3,6 @@ package oolong.client.ui.designsystem.dialogs
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.os.Build
 import android.view.View
 import android.view.Window
 import android.view.WindowManager
@@ -42,7 +41,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
@@ -57,6 +55,7 @@ import androidx.core.view.WindowCompat
 import kotlinx.coroutines.flow.first
 import oolong.client.ui.designsystem.LocalLargeTitle
 import oolong.client.ui.designsystem.LocalPageScroll
+import oolong.client.ui.designsystem.blurEffect
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.designsystem.theme.scrim
 import oolong.core.designsystem.theme.LocalReduceMotion
@@ -218,11 +217,7 @@ private fun DialogFullScreen(
                     Box(
                         modifier = Modifier.graphicsLayer {
                             val radius = blur.toPx()
-                            renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && radius > 0.5f) {
-                                BlurEffect(radius, radius, TileMode.Decal)
-                            } else {
-                                null
-                            }
+                            renderEffect = blurEffect(radius, TileMode.Decal)
                             clip = false
                         },
                     ) {

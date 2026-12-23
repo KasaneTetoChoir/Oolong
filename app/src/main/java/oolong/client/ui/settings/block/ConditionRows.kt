@@ -5,6 +5,7 @@ import oolong.client.model.BlockRule.Condition
 import oolong.client.model.BlockRule.Pattern
 import oolong.client.model.BlockRule.TextField
 import oolong.client.model.ContentKind
+import oolong.client.model.alternativeKind
 
 /** What a condition row looks at, its first choice. */
 enum class ConditionField { TitleOrBody, Title, Body, Author, Level, ThreadAuthor, Ip, Forum, Content, Length }
@@ -140,10 +141,14 @@ private val Pattern.isComplete
 val Pattern.isValid: Boolean
     get() = this !is Pattern.Regex || runCatching { Regex(pattern) }.isSuccess
 
-/** [this] as saved: keywords without blanks, names trimmed, forum names without 吧. */
+/** [this] as saved: keywords without blanks, names trimmed, forum names without 吧, empty alternatives gone. */
 fun Condition.cleaned(): Condition = when (this) {
     is Condition.AllOf -> Condition.AllOf(conditions.map { it.cleaned() })
-    is Condition.AnyOf -> Condition.AnyOf(conditions.map { it.cleaned() })
+    is Condition.AnyOf -> conditions.map { it.cleaned() }.let { parts ->
+        // An alternative left empty is let go
+        val kept = parts.filter { it.alternativeKind == null || it.isComplete }.ifEmpty { parts }
+        kept.singleOrNull() ?: Condition.AnyOf(kept)
+    }
     is Condition.Not -> Condition.Not(condition.cleaned())
     is Condition.Text -> copy(pattern = pattern.cleaned())
     is Condition.AuthorName -> copy(pattern = pattern.cleaned())

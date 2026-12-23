@@ -7,7 +7,7 @@ import oolong.client.arch.IoDispatcher
 import oolong.client.arch.Page
 import oolong.client.data.forum.ActivityThreadFilter
 import oolong.client.data.forum.VideoThreadFilter
-import oolong.client.data.thread.ActivityThreadType
+import oolong.client.data.thread.ActivityThreadTypes
 import oolong.client.data.thread.EmoticonRegistry
 import oolong.client.data.thread.rankReason
 import oolong.client.data.thread.toThreadSummary
@@ -70,9 +70,13 @@ class ExploreRepository @Inject constructor(
             newList -> FeedSnapshots.Place.Replace
             else -> FeedSnapshots.Place.Front
         }
-        val bytes = response.encode()
-        snapshots.write(RecommendedFeed, bytes, place, next = "${page + 1}")
-        recent.keep(RecentResponses.Recommended, bytes)
+        val writeSnapshot = !autoRefresh.enabled()
+        val keepRecent = recent !== RecentResponses.None
+        if (writeSnapshot || keepRecent) {
+            val bytes = response.encode()
+            if (writeSnapshot) snapshots.write(RecommendedFeed, bytes, place, next = "${page + 1}")
+            if (keepRecent) recent.keep(RecentResponses.Recommended, bytes)
+        }
         response.recommendedThreads()
     }
 
@@ -105,7 +109,9 @@ class ExploreRepository @Inject constructor(
         val response = remote.userLike(pageTag, concernStore.lastRequestUnix)
         if (first) concernStore.lastRequestUnix = response.requestUnix
         val page = response.followedThreads()
-        snapshots.write(FollowedFeed, response.encode(), if (first) FeedSnapshots.Place.Replace else FeedSnapshots.Place.Back, page.next)
+        if (!autoRefresh.enabled()) {
+            snapshots.write(FollowedFeed, response.encode(), if (first) FeedSnapshots.Place.Replace else FeedSnapshots.Place.Back, page.next)
+        }
         page
     }
 
@@ -231,7 +237,7 @@ class ExploreRepository @Inject constructor(
         val hideActivities = activityFilter.hidesActivities()
         return threads.filter {
             it.ala_info == null && it.forumInfo != null && it.thread_type !in PromotedThreadTypes && it.game_card.isEmpty() &&
-                !(hideVideos && it.videoInfo != null) && !(hideActivities && it.thread_type == ActivityThreadType)
+                !(hideVideos && it.videoInfo != null) && !(hideActivities && it.thread_type in ActivityThreadTypes)
         }
     }
 }

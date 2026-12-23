@@ -32,7 +32,23 @@ fun ToggleIcon(
     modifier: Modifier = Modifier,
     tint: Color = LocalContentColor.current.copy(alpha = LocalContentAlpha.current),
 ) {
-    val progress = remember { Animatable(if (checked) 1f else 0f, Motion.ProgressThreshold) }
+    val latch = remember {
+        object {
+            val initial = checked
+            var animated = false
+        }
+    }
+    if (checked != latch.initial) latch.animated = true
+    if (!latch.animated) {
+        Icon(
+            imageVector = if (checked) on else off,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = modifier,
+        )
+        return
+    }
+    val progress = remember { Animatable(if (latch.initial) 1f else 0f, Motion.ProgressThreshold) }
     LaunchedEffect(checked) {
         progress.animateTo(
             if (checked) 1f else 0f,

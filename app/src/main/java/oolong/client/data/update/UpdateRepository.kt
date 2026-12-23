@@ -13,6 +13,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -28,7 +29,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.CacheControl
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import oolong.client.BuildConfig
 import oolong.client.arch.ApplicationScope
@@ -135,11 +135,13 @@ class UpdateRepository @Inject constructor(
     @ApplicationScope private val scope: CoroutineScope,
 ) {
     // Its own client: the app's clients carry Tieba's cookies and parameters, which have no
-    // business going to the release host
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .build()
+    // business going to the release host; still shares the root ConnectionPool & Dispatcher
+    private val client by lazy {
+        oolong.client.data.identity.SharedOkHttp.client.newBuilder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .build()
+    }
     private val json = Json { ignoreUnknownKeys = true }
 
     private val _check = MutableStateFlow<UpdateCheck>(UpdateCheck.Idle)
@@ -207,6 +209,8 @@ class UpdateRepository @Inject constructor(
                 UpdateCheck.Done(fetch(channel.first())).also {
                     settings[LastCheck] = System.currentTimeMillis()
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 UpdateCheck.Failed(e)
             }
@@ -243,6 +247,8 @@ class UpdateRepository @Inject constructor(
             _download.value = UpdateDownload.Running(release, 0f)
             _download.value = try {
                 UpdateDownload.Ready(release, fetchApk(release))
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 UpdateDownload.Failed(release, e)
             }

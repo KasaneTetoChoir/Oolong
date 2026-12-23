@@ -20,6 +20,7 @@ import oolong.client.arch.Pager
 import oolong.client.arch.PagerState
 import oolong.client.arch.query.QueryClient
 import oolong.client.arch.query.pager
+import oolong.client.data.block.BlockMemo
 import oolong.client.data.block.BlockRuleSource
 import oolong.client.data.explore.ExploreRepository
 import oolong.client.data.thread.ThreadActions
@@ -27,7 +28,7 @@ import oolong.client.data.thread.Threads
 import oolong.client.model.ThreadSummary
 import oolong.client.ui.main.explore.FeedThread
 import oolong.client.ui.main.explore.feedThread
-import oolong.client.ui.main.explore.mapItems
+import oolong.client.ui.main.explore.withItems
 import javax.inject.Inject
 
 /** The threads of the users the user follows, loaded the first time the tab shows. */
@@ -41,13 +42,14 @@ class ConcernViewModel @Inject constructor(
 ) : ViewModel() {
     private val actions = Actions(viewModelScope)
     private val pager = MutableStateFlow<Pager<String, ThreadSummary>?>(null)
+    private val blocked = BlockMemo<ThreadSummary, FeedThread>()
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<PagerState<FeedThread>> = combine(
         pager.flatMapLatest { it?.state ?: flowOf(PagerState(refresh = LoadStatus.Loading)) },
         blockRuleSource.rules,
     ) { list, rules ->
-        list.mapItems(rules::feedThread)
+        list.withItems(blocked.map(rules, list.items, rules::feedThread))
     }.stateIn(viewModelScope, SharingStarted.Eagerly, PagerState(refresh = LoadStatus.Loading))
 
     /** Whether the list last loaded has been looked for, which is done once, before the first load. */

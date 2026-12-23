@@ -6,13 +6,11 @@ import android.os.Build
 import android.view.textclassifier.TextClassifier
 import androidx.core.content.edit
 import androidx.core.net.toUri
-import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import oolong.client.MainActivity
-import oolong.client.data.link.QuickPreviewUtil
 import oolong.client.data.settings.SettingKeys
 import oolong.client.data.settings.Settings
 import oolong.client.util.TiebaUtil
@@ -65,14 +63,14 @@ object ClipBoardLinkDetector {
      * Looks at the clipboard if the app came to the front since it last did. Called once the
      * window has focus, as without it the system gives apps nothing from the clipboard.
      */
-    fun check(activity: MainActivity) {
+    fun check(context: Context, scope: CoroutineScope) {
         if (!due) return
         due = false
-        if (!Settings.of(activity)[SettingKeys.ClipboardLinks]) return
-        val manager = activity.clipBoardManager
+        if (!Settings.of(context)[SettingKeys.ClipboardLinks]) return
+        val manager = context.clipBoardManager
         val description = manager.primaryClipDescription ?: return
         if (!description.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) && !description.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML)) return
-        val seen = activity.getSharedPreferences(Prefs, Context.MODE_PRIVATE)
+        val seen = context.getSharedPreferences(Prefs, Context.MODE_PRIVATE)
         // Each copy has its own time; before Android 8 the text itself tells copies apart
         val stamp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) description.timestamp.toString() else null
         if (stamp != null && seen.getString(SeenKey, null) == stamp) return
@@ -94,8 +92,8 @@ object ClipBoardLinkDetector {
         val link = parseLink(url) ?: return
         // Collected once, not again each time the app comes back, which would offer it again
         loading?.cancel()
-        loading = activity.lifecycleScope.launch {
-            QuickPreviewUtil.getPreviewInfoFlow(activity, link).collect { mutablePreviewInfoStateFlow.value = it }
+        loading = scope.launch {
+            QuickPreviewUtil.getPreviewInfoFlow(context, link).collect { mutablePreviewInfoStateFlow.value = it }
         }
     }
 

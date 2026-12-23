@@ -50,6 +50,11 @@ class PageTransition(
     val transform: AnimatedContentTransitionScope<SceneKey>.() -> ContentTransform,
     val drive: FiniteAnimationSpec<Float>,
     val zIndex: Float,
+    /**
+     * For a peek: how far the transition itself goes as the peek grows to its furthest, so that
+     * letting go carries on the same motion; 0 for a peek the page's frame draws on its own.
+     */
+    val peekReach: Float = 0f,
 )
 
 /**
@@ -165,10 +170,21 @@ fun <T : Any> PageDisplay(
                 }
                 fraction.value = 0f
                 fraction.velocity = 0f
-                if (peeking) {
-                    // A peek waits at 0 for the finger to let go
-                    state.seekTo(0f, wanted)
-                } else {
+                // Shown at its start first: the first frames of a page never shown before can take
+                // long, and played at once the motion would be half over by the time they are drawn
+                state.seekTo(0f, wanted)
+                val reach = next?.peekReach ?: 0f
+                if (peeking && peek != null && reach > 0f) {
+                    // The peek is the start of the transition, which goes on from there once let go
+                    peek.drawsItself = false
+                    snapshotFlow { peek.amount }.collect { amount ->
+                        fraction.value = amount * reach
+                        state.seekTo(fraction.value)
+                    }
+                } else if (!peeking) {
+                    // A peek waits there for the finger to let go
+                    withFrameNanos { }
+                    withFrameNanos { }
                     state.play(wanted, segment.drive, fraction)
                 }
             }

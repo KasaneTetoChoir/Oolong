@@ -1,0 +1,30 @@
+{
+  "zh": {
+    "改进": [
+      "屏蔽规则\n一个条件可以填多个值，满足其中一个即可；同一个值里用空格分开的词仍需同时出现",
+      "鼠标看图\n按住鼠标左右拖动可以切换图片",
+      "提升稳定性"
+    ],
+    "修复": [
+      "部分从旧版升级的设备，打开应用时崩溃",
+      "离开推荐、消息等列表后，列表刷新完成时应用崩溃",
+      "自定义主题色时，没填完色值就确认，应用崩溃",
+      "昵称带有特殊字符的用户，会打乱楼中楼回复的文字顺序",
+      "屏蔽某个吧的规则，在这个吧里不生效"
+    ]
+  },
+  "en": {
+    "Improved": [
+      "Block rules\nA condition can take several values and matches any of them; words in one value separated by spaces must still all appear",
+      "Mouse in the picture viewer\nDrag left or right with a mouse to move between pictures",
+      "Better stability"
+    ],
+    "Fixed": [
+      "On some devices upgraded from an old version, the app crashed on opening",
+      "Leaving a list such as Recommended or Messages crashed the app when the list finished refreshing",
+      "Confirming a half-typed colour code for a custom theme crashed the app",
+      "Users with certain characters in their nicknames jumbled the word order of replies to floors",
+      "A rule blocking a forum didn't apply inside that forum"
+    ]
+  }
+}

@@ -1,6 +1,7 @@
 package oolong.client.data.identity
 
 import android.util.Base64
+import android.util.Log
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -90,7 +91,7 @@ object SofireUtils {
                 decryptData.token
             }
             .catch {
-                it.printStackTrace()
+                Log.w("SofireUtils", "Failed to fetch sofire token", it)
             }
     }
 }

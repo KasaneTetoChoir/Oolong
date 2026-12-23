@@ -4,7 +4,9 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
@@ -53,6 +55,7 @@ import oolong.client.ui.components.ErrorScreen
 import oolong.client.ui.components.FeedCard
 import oolong.client.ui.components.ListInLayout
 import oolong.client.ui.components.LoadMoreEffect
+import oolong.client.ui.components.feedContentType
 import oolong.client.ui.components.listInLayout
 import oolong.client.ui.components.loadMoreFooter
 import oolong.client.ui.designsystem.Container
@@ -64,8 +67,10 @@ import oolong.client.ui.designsystem.states.StateScreen
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.main.OnTabReselected
 import oolong.client.ui.main.explore.FeedThreadEvents
+import oolong.client.ui.main.explore.ThreadMenu
 import oolong.client.ui.main.explore.ThreadPeeker
 import oolong.client.ui.main.explore.rememberFeedThreadEvents
+import oolong.client.ui.main.explore.rememberThreadMenu
 import oolong.client.ui.main.explore.rememberThreadPeeker
 import oolong.core.designsystem.theme.Corners
 import oolong.core.designsystem.theme.Motion
@@ -188,6 +193,7 @@ private fun FeedList(
     footer: LazyListScope.() -> Unit,
 ) {
     val peeker = rememberThreadPeeker()
+    val threadMenu = rememberThreadMenu()
     // Where the threads already seen begin; nothing above the first means nothing new
     val seenIndex = remember(items, seenFrom) {
         if (seenFrom == null) -1 else items.indexOfFirst { it.feed.thread.id == seenFrom }
@@ -199,11 +205,11 @@ private fun FeedList(
         modifier = Modifier.fillMaxWidth().listInLayout(inLayout),
     ) {
         if (seenIndex > 0) {
-            feedItems(items.subList(0, seenIndex), disliked, undoable, events, peeker, onDislike, onUndoDislike)
+            feedItems(items.subList(0, seenIndex), disliked, undoable, events, peeker, threadMenu, onDislike, onUndoDislike)
             item(key = "seen", contentType = "seen") { SeenMark(onRefresh) }
-            feedItems(items.subList(seenIndex, items.size), disliked, undoable, events, peeker, onDislike, onUndoDislike)
+            feedItems(items.subList(seenIndex, items.size), disliked, undoable, events, peeker, threadMenu, onDislike, onUndoDislike)
         } else {
-            feedItems(items, disliked, undoable, events, peeker, onDislike, onUndoDislike)
+            feedItems(items, disliked, undoable, events, peeker, threadMenu, onDislike, onUndoDislike)
         }
         footer()
     }
@@ -216,81 +222,97 @@ private fun LazyListScope.feedItems(
     undoable: ImmutableMap<Long, String?>,
     events: FeedThreadEvents,
     peeker: ThreadPeeker?,
+    threadMenu: ThreadMenu?,
     onDislike: (ThreadSummary, reasons: List<DislikeOption>, clickTime: Long) -> Unit,
     onUndoDislike: (threadId: Long) -> Unit,
 ) {
     itemsIndexed(
         items = items,
         key = { _, item -> "${item.feed.thread.id}" },
-        contentType = { _, item ->
-            val thread = item.feed.thread
-            when {
-                thread.video != null -> "Video"
-                thread.images.size == 1 -> "SingleMedia"
-                thread.images.size > 1 -> "MultiMedia"
-                else -> "PlainText"
-            }
-        }
+        contentType = { _, item -> item.feed.thread.feedContentType() },
     ) { index, (feed, dislikeOptions) ->
         val (item, blocked) = feed
         val threadId = item.id
         val isHidden = threadId in disliked
+        val isUndoable = threadId in undoable
         val showDivider = !isHidden && index < items.size - 1
         // The tip's words, kept for it to fold away with once it can no longer be taken back
         val tip = remember { arrayOfNulls<String>(1) }
-        if (threadId in undoable) tip[0] = undoable[threadId]
-        Container {
-            AnimatedVisibility(
-                visible = !isHidden,
-                enter = EnterTransition.None,
-                // The tip fades, then its gap closes from below, the threads after it moving up
-                exit = fadeOut(Motion.fadeOut()) + shrinkVertically(Motion.dismiss(), shrinkTowards = Alignment.Top),
+        if (isUndoable) tip[0] = undoable[threadId]
+        // Mount dislike transitions only once this card is actually disliked.
+        val dislikeLatch = remember {
+            object {
+                val initialHidden = isHidden
+                val initialUndo = isUndoable || isHidden
+                var active = initialHidden || initialUndo
+            }
+        }
+        if (isHidden || isUndoable) dislikeLatch.active = true
+        val cardContent: @Composable () -> Unit = {
+            BlockableContent(
+                block = blocked,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp, horizontal = 16.dp)
             ) {
                 Column {
-                    AnimatedContent(
-                        // Once hidden it stays the tip, not the thread, while it folds away
-                        targetState = threadId in undoable || isHidden,
-                        transitionSpec = { fadeIn(Motion.fadeIn()) togetherWith fadeOut(Motion.fadeOut()) using SizeTransform(clip = true) { _, _ -> Motion.settle(IntSize.VisibilityThreshold) } },
-                        label = "dislike",
-                    ) { undo ->
-                        if (undo) {
-                            UndoDislikeRow(text = tip[0], onUndo = { onUndoDislike(threadId) })
-                        } else {
-                            BlockableContent(
-                                block = blocked,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 8.dp, horizontal = 16.dp)
-                            ) {
-                                Column {
-                                    FeedCard(
-                                        thread = item,
-                                        showReplyTime = true,
-                                        onClick = events.onOpen,
-                                        onClickReply = events.onOpenReplies,
-                                        onAgree = events.onAgree,
-                                        onClickForum = events.onOpenForum,
-                                        onClickUser = events.onOpenUser,
-                                        onClickShared = events.onOpenOrigin,
-                                        onClickFeedReply = events.onOpenFeedReply,
-                                        onLongPress = peeker?.let { peeker ->
-                                            { thread, from, at, origin ->
-                                                peeker.peek(thread, from, at, origin, dislikeOptions) { clickTime, reasons ->
-                                                    onDislike(thread, reasons, clickTime)
-                                                }
-                                            }
-                                        },
-                                    ) {
-                                        FeedMenu(
-                                            thread = item,
-                                            options = dislikeOptions,
-                                            onDislike = { clickTime, reasons -> onDislike(item, reasons, clickTime) },
-                                        )
-                                    }
-                                    if (showDivider) {
-                                        VerticalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                                    }
+                    FeedCard(
+                        thread = item,
+                        showReplyTime = true,
+                        markRead = true,
+                        onClick = events.onOpen,
+                        onClickReply = events.onOpenReplies,
+                        onAgree = events.onAgree,
+                        onClickForum = events.onOpenForum,
+                        onClickUser = events.onOpenUser,
+                        onClickShared = events.onOpenOrigin,
+                        onClickFeedReply = events.onOpenFeedReply,
+                        onLongPress = peeker?.let { peeker ->
+                            { thread, from, at, origin ->
+                                peeker.peek(thread, from, at, origin, dislikeOptions) { clickTime, reasons ->
+                                    onDislike(thread, reasons, clickTime)
                                 }
+                            }
+                        },
+                    ) {
+                        FeedMenu(
+                            thread = item,
+                            options = dislikeOptions,
+                            onDislike = { clickTime, reasons -> onDislike(item, reasons, clickTime) },
+                            threadMenu = threadMenu,
+                        )
+                    }
+                    if (showDivider) {
+                        VerticalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    }
+                }
+            }
+        }
+        Container {
+            if (!dislikeLatch.active) {
+                cardContent()
+            } else {
+                val visibilityState = remember { MutableTransitionState(!dislikeLatch.initialHidden) }.apply {
+                    targetState = !isHidden
+                }
+                AnimatedVisibility(
+                    visibleState = visibilityState,
+                    enter = EnterTransition.None,
+                    // The tip fades, then its gap closes from below, the threads after it moving up
+                    exit = fadeOut(Motion.fadeOut()) + shrinkVertically(Motion.dismiss(), shrinkTowards = Alignment.Top),
+                ) {
+                    Column {
+                        val contentState = remember { MutableTransitionState(dislikeLatch.initialUndo) }.apply {
+                            targetState = isUndoable || isHidden
+                        }
+                        val contentTransition = rememberTransition(contentState, label = "dislike")
+                        contentTransition.AnimatedContent(
+                            transitionSpec = { fadeIn(Motion.fadeIn()) togetherWith fadeOut(Motion.fadeOut()) using SizeTransform(clip = true) { _, _ -> Motion.settle(IntSize.VisibilityThreshold) } },
+                        ) { undo ->
+                            if (undo) {
+                                UndoDislikeRow(text = tip[0], onUndo = { onUndoDislike(threadId) })
+                            } else {
+                                cardContent()
                             }
                         }
                     }

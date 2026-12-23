@@ -99,13 +99,6 @@ class LegacyDatabaseImport(
                 put("action", if (row.long("category") == LegacyAllowList.toLong()) BlockRule.Action.Allow.ordinal else 0)
             }
         }
-        copy(legacy, db, "draft", "drafts", "id", replace = true) { row ->
-            val hash = row.string("hash") ?: return@copy null
-            ContentValues().apply {
-                put("hash", hash)
-                put("content", row.string("content").orEmpty())
-            }
-        }
         copy(legacy, db, "topforum", "top_forums", "id", replace = true) { row ->
             val forumId = row.string("forumid") ?: return@copy null
             ContentValues().apply { put("forum_id", forumId) }

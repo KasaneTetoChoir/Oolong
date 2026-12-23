@@ -1,5 +1,6 @@
 package oolong.client.ui.designsystem
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -25,6 +26,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -66,18 +68,26 @@ object AppToast {
 
     /**
      * Shows [text] with an [action] button for a while, and returns whether the button was
-     * tapped; false at once when the app is not in front.
+     * tapped; false at once when the app is not in front. The message goes with whoever asks, as
+     * when the page it is about is left.
      */
     suspend fun ask(text: String, action: String): Boolean {
         if (hosts == 0) return false
         val answer = CompletableDeferred<Boolean>()
-        replaceWith(Message(text, action, answer))
-        return answer.await()
+        val message = Message(text, action, answer)
+        replaceWith(message)
+        return try {
+            answer.await()
+        } catch (e: CancellationException) {
+            latest.compareAndSet(message, null)
+            throw e
+        }
     }
 
     @Composable
     internal fun Host(content: @Composable () -> Unit) {
         val lifecycle = LocalLifecycleOwner.current.lifecycle
+        val activity = LocalActivity.current
         DisposableEffect(lifecycle) {
             var counted = false
             val observer = LifecycleEventObserver { _, _ ->
@@ -104,7 +114,12 @@ object AppToast {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 // A new message cuts the wait of the one showing short and refocuses in its place
                 latest.collectLatest { message ->
-                    if (message == null) return@collectLatest
+                    // One closing leaves it to the screen it gives way to, or nobody would see it
+                    if (message != null && activity?.isFinishing == true) return@collectLatest
+                    if (message == null) {
+                        visible = false
+                        return@collectLatest
+                    }
                     shown = message
                     visible = true
                     try {
@@ -118,11 +133,12 @@ object AppToast {
                 }
             }
         }
+        var toastShown by remember { mutableStateOf(false) }
+        val captureGlass = (visible || toastShown) && currentGlassTier() != GlassTier.Solid
         Box(modifier = Modifier.fillMaxSize()) {
-            Box(modifier = Modifier.fillMaxSize().hazeSource(glass, key = AppToastKey)) {
+            Box(modifier = Modifier.fillMaxSize().then(if (captureGlass) Modifier.hazeSource(glass, key = AppToastKey) else Modifier)) {
                 CompositionLocalProvider(LocalToastFloors provides floors, content = content)
             }
-            val floor = with(LocalDensity.current) { floors.highest.toDp() }
             CompositionLocalProvider(LocalGlassSource provides source) {
                 GlassToast(
                     visible = visible,
@@ -133,9 +149,10 @@ object AppToast {
                         visible = false
                     },
                     onClick = { visible = false },
+                    onShownChanged = { toastShown = it },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = floor + FloorGap),
+                        .padding(bottom = with(LocalDensity.current) { floors.highest.toDp() } + FloorGap),
                 )
             }
         }

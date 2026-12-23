@@ -94,7 +94,7 @@ private fun List<ComponentFactory>.toThreadSummary(info: List<FeedKV>, emoticons
         shareCount = (social?.share_num ?: authorSocial?.share_num ?: 0).toLong(),
         agree = (social?.agree ?: authorSocial?.agree).let { Agree(count = it?.agreeNum ?: 0, agreed = it?.hasAgree == 1) },
         isGood = title.any { it.type == TagType && it.text_info?.text == GoodTag },
-        isActivity = facts["thread_type"]?.toIntOrNull() == ActivityThreadType,
+        isActivity = facts["thread_type"]?.toIntOrNull() in ActivityThreadTypes,
         isTop = false,
         tabName = title.firstOrNull { it.type == TagType && it.text_info?.text != GoodTag }?.text_info?.text.orEmpty(),
     )

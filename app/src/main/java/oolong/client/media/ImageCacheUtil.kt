@@ -3,6 +3,7 @@ package oolong.client.media
 import android.content.Context
 import android.os.Looper
 import android.text.TextUtils
+import android.util.Log
 import coil3.imageLoader
 import java.io.File
 import java.math.BigDecimal
@@ -13,6 +14,7 @@ import kotlin.concurrent.thread
  * Created by Trojx on 2016/10/10 0010.
  */
 object ImageCacheUtil {
+    private const val TAG = "ImageCacheUtil"
     const val DEFAULT_DISK_CACHE_DIR = "image_manager_disk_cache"
 
     /**
@@ -26,7 +28,7 @@ object ImageCacheUtil {
                 context.imageLoader.diskCache?.clear()
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.w(TAG, "Failed to clear disk cache", e)
         }
     }
 
@@ -37,7 +39,7 @@ object ImageCacheUtil {
         try {
             context.imageLoader.memoryCache?.clear()
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.w(TAG, "Failed to clear memory cache", e)
         }
     }
 
@@ -72,7 +74,7 @@ object ImageCacheUtil {
             val legacyCacheSize = legacyCacheDirs(context).sumOf { getFolderSize(it) }.toDouble()
             return getFormatSize(glideCacheSize + shareCacheSize + imageCacheSize + legacyCacheSize)
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.w(TAG, "Failed to compute image cache size", e)
         }
         return ""
     }
@@ -99,7 +101,7 @@ object ImageCacheUtil {
                 }
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.w(TAG, "Failed to measure folder: ${file.path}", e)
         }
         return size
     }
@@ -129,7 +131,7 @@ object ImageCacheUtil {
                     }
                 }
             } catch (e: Exception) {
-                e.printStackTrace()
+                Log.w(TAG, "Failed to delete folder: $filePath", e)
             }
         }
     }

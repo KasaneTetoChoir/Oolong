@@ -18,6 +18,9 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import kotlin.math.PI
 import kotlin.math.ceil
@@ -72,15 +75,27 @@ internal fun spinningArc(t: Float): ArcFrame {
 
 internal fun wavePhase(t: Float): Float = t * WaveSpeed
 
-/** Seconds since [running] last became true, ticking every frame while it stays true. */
+/** Seconds since [running] last became true, ticking every frame while it stays true and resumed. */
 @Composable
 internal fun rememberLoaderTime(running: Boolean): State<Float> {
     val time = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(running) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(running, lifecycle) {
         if (!running) return@LaunchedEffect
         time.floatValue = 0f
-        val start = withFrameNanos { it }
-        while (true) withFrameNanos { time.floatValue = (it - start) / 1_000_000_000f }
+        var elapsed = 0f
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val start = withFrameNanos { it }
+            try {
+                while (true) {
+                    withFrameNanos { now ->
+                        time.floatValue = elapsed + (now - start) / 1_000_000_000f
+                    }
+                }
+            } finally {
+                elapsed = time.floatValue
+            }
+        }
     }
     return time
 }

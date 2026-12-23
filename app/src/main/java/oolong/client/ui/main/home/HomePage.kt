@@ -65,6 +65,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airbnb.lottie.compose.LottieCompositionSpec
 import com.airbnb.lottie.compose.rememberLottieComposition
 import com.google.accompanist.drawablepainter.rememberDrawablePainter
+import kotlinx.coroutines.delay
 import oolong.client.R
 import oolong.client.arch.LoadStatus
 import oolong.client.background.sign.SignProgress
@@ -554,7 +555,7 @@ fun HomeScreen(
     LaunchedEffect(showRecentForumsGuide, expansion.canExpand, isLoading) {
         if (!showRecentForumsGuide || !expansion.canExpand || isLoading) return@LaunchedEffect
         if (gridState.firstVisibleItemIndex == 0 && !reduceMotion) {
-            kotlinx.coroutines.delay(GuideDelay)
+            delay(GuideDelay)
             expansion.peek(GuidePeek, density)
         }
         onRecentForumsGuideShown()

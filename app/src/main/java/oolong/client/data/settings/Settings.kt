@@ -2,6 +2,10 @@ package oolong.client.data.settings
 
 import android.content.Context
 import androidx.annotation.VisibleForTesting
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
@@ -20,6 +24,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The app's settings, all in one store, each named by a [Setting] (see [SettingKeys]).
@@ -40,17 +45,22 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
     /** The settings written to memory whose writes haven't reached the store, by how many are on the way. */
     private val pending = mutableMapOf<Preferences.Key<*>, Int>()
 
+    /** Shared Compose states per [Setting], updated in place so callers need no per-item Flow collector. */
+    private val states = ConcurrentHashMap<Setting<*>, MutableState<Any?>>()
+
     init {
         scope.launch {
             store.data.collect { stored ->
-                synchronized(pending) {
+                val updates = synchronized(pending) {
                     // A write still on its way wins over what the store held before it
-                    values.value = if (pending.isEmpty()) {
+                    val next = if (pending.isEmpty()) {
                         stored
                     } else {
                         stored.toMutablePreferences().apply { pending.keys.forEach { copy(it, values.value, this) } }
                     }
+                    recordValues(next)
                 }
+                applyStateUpdates(updates)
             }
         }
     }
@@ -59,6 +69,15 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
     val all: StateFlow<Preferences> = values.asStateFlow()
 
     operator fun <T> get(setting: Setting<T>): T = values.value[setting.key] ?: setting.default
+
+    /** Shared [State] for [setting], avoiding per-composable Flow/coroutine collectors. */
+    @Suppress("UNCHECKED_CAST")
+    internal fun <T> stateOf(setting: Setting<T>): State<T> {
+        states[setting]?.let { return it as State<T> }
+        return synchronized(pending) {
+            states.computeIfAbsent(setting) { mutableStateOf(this[setting]) }
+        } as State<T>
+    }
 
     /** The setting's value now and whenever it changes. */
     fun <T> flow(setting: Setting<T>): Flow<T> = values.map { it[setting.key] ?: setting.default }.distinctUntilChanged()
@@ -92,16 +111,43 @@ class Settings internal constructor(private val store: DataStore<Preferences>) {
     @VisibleForTesting
     internal suspend fun clear() {
         write(emptyList()) { it.clear() }.join()
-        values.value = store.data.first()
+        val stored = store.data.first()
+        val updates = synchronized(pending) { recordValues(stored) }
+        applyStateUpdates(updates)
+    }
+
+    /** Updates [values] under [pending] and collects any tracked [states] whose value changed. */
+    private fun recordValues(next: Preferences): List<Pair<MutableState<Any?>, Any?>> {
+        values.value = next
+        if (states.isEmpty()) return emptyList()
+        var changed: ArrayList<Pair<MutableState<Any?>, Any?>>? = null
+        for ((setting, state) in states) {
+            val value = next[setting.key] ?: setting.default
+            if (state.value != value) {
+                (changed ?: ArrayList<Pair<MutableState<Any?>, Any?>>(4).also { changed = it }).add(state to value)
+            }
+        }
+        return changed ?: emptyList()
+    }
+
+    /** Applies [updates] outside the [pending] monitor so snapshot locks never nest inside it. */
+    private fun applyStateUpdates(updates: List<Pair<MutableState<Any?>, Any?>>) {
+        if (updates.isEmpty()) return
+        Snapshot.withMutableSnapshot {
+            for ((state, value) in updates) {
+                state.value = value
+            }
+        }
     }
 
     private fun write(key: Preferences.Key<*>, change: (MutablePreferences) -> Unit) = write(listOf(key), change)
 
     private fun write(keys: List<Preferences.Key<*>>, change: (MutablePreferences) -> Unit): Job {
-        synchronized(pending) {
+        val updates = synchronized(pending) {
             keys.forEach { pending[it] = (pending[it] ?: 0) + 1 }
-            values.value = values.value.toMutablePreferences().apply(change)
+            recordValues(values.value.toMutablePreferences().apply(change))
         }
+        applyStateUpdates(updates)
         return scope.launch(writes) {
             try {
                 store.edit(change)

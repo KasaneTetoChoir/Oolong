@@ -8,6 +8,7 @@ import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
+import android.util.Log
 import android.widget.TextView
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.graphics.Color
@@ -69,7 +70,7 @@ object StringUtil {
             }
             spannableString
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.w("StringUtil", "Failed to render emoticon spans", e)
             val spannableString: SpannableString = if (source is SpannableString) {
                 source
             } else {
@@ -110,12 +111,12 @@ object StringUtil {
         val showBoth = Settings.of(context)[SettingKeys.ShowBothUsernameAndNickname]
         return buildAnnotatedString {
             if (showBoth && !nickname.isNullOrBlank() && username != nickname && username.isNotBlank()) {
-                append(nickname)
+                append(nickname.bidiIsolated())
                 withStyle(SpanStyle(color = color)) {
-                    append("($username)")
+                    append("(${username.bidiIsolated()})")
                 }
             } else {
-                append(nickname?.takeIf { it.isNotBlank() } ?: username)
+                append((nickname?.takeIf { it.isNotBlank() } ?: username).bidiIsolated())
             }
         }
     }
@@ -170,10 +171,21 @@ object StringUtil {
         return toLong().getShortNumString()
     }
 
+    private val compactFormatCache = ThreadLocal<Pair<Locale, CompactDecimalFormat>>()
+
     /** A count for running text: in full below 10,000, then as 1.2万 or 1.2亿, worded for the language. */
     fun Long.getShortNumString(): String {
         if (this < 10_000) return "$this"
-        return CompactDecimalFormat.getInstance(Locale.getDefault(), CompactDecimalFormat.CompactStyle.SHORT).format(this)
+        val locale = Locale.getDefault()
+        val cached = compactFormatCache.get()
+        val formatter = if (cached != null && cached.first == locale) {
+            cached.second
+        } else {
+            CompactDecimalFormat.getInstance(locale, CompactDecimalFormat.CompactStyle.SHORT).also {
+                compactFormatCache.set(locale to it)
+            }
+        }
+        return formatter.format(this)
     }
 
     fun Int.getShortNumeralString(): String {

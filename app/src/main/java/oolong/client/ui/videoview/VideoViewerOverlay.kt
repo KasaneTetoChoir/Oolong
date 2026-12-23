@@ -274,12 +274,18 @@ internal fun VideoViewerOverlay(viewer: VideoViewer, opening: VideoOpening, orig
     var position by remember { mutableLongStateOf(player.currentPosition) }
     var buffered by remember { mutableLongStateOf(player.bufferedPosition) }
     var duration by remember { mutableLongStateOf(video.duration * 1000L) }
-    LaunchedEffect(player) {
+    val polling = !inPip && !shrunk &&
+        (playback.state == Player.STATE_BUFFERING || (playback.state == Player.STATE_READY && playback.playWhenReady))
+    LaunchedEffect(player, polling) {
+        position = player.currentPosition
+        buffered = player.bufferedPosition
+        player.duration.takeIf { it != C.TIME_UNSET && it > 0 }?.let { duration = it }
+        if (!polling) return@LaunchedEffect
         while (true) {
+            delay(200)
             position = player.currentPosition
             buffered = player.bufferedPosition
             player.duration.takeIf { it != C.TIME_UNSET && it > 0 }?.let { duration = it }
-            delay(200)
         }
     }
 
@@ -378,7 +384,7 @@ internal fun VideoViewerOverlay(viewer: VideoViewer, opening: VideoOpening, orig
             player.pause()
             far = fitted.dragged(drag, dragScale, container)
             // Turned sideways, the cover is no longer where it was: fade out in place instead
-            near = viewer.thumbnails[video.key]?.takeIf { it.visible && !landscape && !reduced }?.bounds?.translate(-origin)
+            near = viewer.thumbnail(video.key)?.takeIf { it.visible && !landscape && !reduced }?.bounds?.translate(-origin)
             closingFade = dragFade
             drag = Offset.Zero
             dragging = false

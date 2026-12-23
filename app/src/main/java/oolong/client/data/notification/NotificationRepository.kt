@@ -10,6 +10,7 @@ import oolong.client.data.thread.toUser
 import oolong.client.model.Like
 import oolong.client.model.Notification
 import oolong.client.model.NotificationType
+import oolong.client.model.UnreadCounts
 import oolong.client.model.User
 import oolong.core.network.message.FeedItem
 import oolong.core.network.message.MessageRemoteDataSource
@@ -22,6 +23,17 @@ class NotificationRepository @Inject constructor(
     private val emoticons: EmoticonRegistry,
     @IoDispatcher private val io: CoroutineDispatcher,
 ) {
+    /** How many replies, mentions, likes and new followers the user has not seen yet. */
+    suspend fun unread(): UnreadCounts = withContext(io) {
+        val counts = remote.reminder().message
+        UnreadCounts(
+            replies = counts?.replyMe?.toIntOrNull() ?: 0,
+            mentions = counts?.atMe?.toIntOrNull() ?: 0,
+            likes = counts?.agree?.toIntOrNull() ?: 0,
+            fans = counts?.fans?.toIntOrNull() ?: 0,
+        )
+    }
+
     /**
      * A page of the likes on the user's posts, newest first; [after] is the last like's id from the
      * page before, 0 for the first page.

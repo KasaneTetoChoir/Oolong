@@ -140,11 +140,14 @@ fun Switch(
             .graphicsLayer { alpha = if (enabled) 1f else DisabledAlpha },
         contentAlignment = Alignment.CenterStart,
     ) {
+        // Swells a little apart on each axis, so it wobbles, and is drawn out along the way it
+        // moves when moved fast. Sized by layout, so the glass sees all it covers.
+        val held = knob.pressProgress
         // What the held knob sees: the track, and clear space around it as far as the knob reaches
         Box(
             Modifier
                 .requiredSize(TrackWidth + LensReachWidth, TrackHeight + LensReachHeight)
-                .hazeSource(glassState),
+                .then(if (glassAvailable && held > 0f) Modifier.hazeSource(glassState) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             Box(
@@ -154,9 +157,6 @@ fun Switch(
                     .background(track, Corners.full)
             )
         }
-        // Swells a little apart on each axis, so it wobbles, and is drawn out along the way it
-        // moves when moved fast. Sized by layout, so the glass sees all it covers.
-        val held = knob.pressProgress
         val knobWidth = KnobWidth * knob.scaleX * knob.stretchX
         val knobHeight = KnobHeight * knob.scaleY * knob.stretchY
         val p = if (rtl) 1f - knob.value else knob.value

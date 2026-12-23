@@ -7,7 +7,6 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +29,7 @@ import oolong.client.arch.query.withLatestEntities
 import oolong.client.data.block.BlockMemo
 import oolong.client.data.block.BlockPlace
 import oolong.client.data.block.BlockRuleSource
+import oolong.client.data.block.BlockRules
 import oolong.client.data.block.BlockVerdict
 import oolong.client.data.block.check
 import oolong.client.data.post.SentReplies
@@ -113,8 +113,11 @@ class SubPostsViewModel @AssistedInject constructor(
 
     private val firstKey = FloorCursor(page = 1, subPostId = subPostId.takeIf { loadFromSubPost } ?: 0L)
 
-    /** A reply to scroll to as soon as a page containing it loads. */
-    private var scrollToSubPost: Long? = firstKey.subPostId.takeIf { it != 0L }
+    /**
+     * A reply to scroll to as soon as a page containing it loads: the one opened from, whether the
+     * page loads around it or starts at the first replies, where a thread's reply opened from is.
+     */
+    private var scrollToSubPost: Long? = subPostId.takeIf { it != 0L }
 
     private var scrollToReplies = key.atReplies
 
@@ -140,16 +143,18 @@ class SubPostsViewModel @AssistedInject constructor(
             effects.send(SubPostsEffect.ScrollToReplies)
         }
         scrollToSubPost?.let { id ->
-            if (page.subPosts.items.any { it.id == id }) {
-                scrollToSubPost = null
-                effects.send(SubPostsEffect.ScrollToSubPost(id))
-            }
+            // Looked for on the first page only, so a page loaded later doesn't pull the list away
+            scrollToSubPost = null
+            if (page.subPosts.items.any { it.id == id }) effects.send(SubPostsEffect.ScrollToSubPost(id))
         }
         page.subPosts
     }
 
     /** Block flags for the last list and rules seen, which most state changes leave as they are. */
     private val blocked = BlockMemo<SubPost, SubPostItem>()
+    private var lastPostBlockKey: Triple<BlockRules, String?, Long>? = null
+    private var lastPostChecked: Post? = null
+    private var lastPostBlock: BlockVerdict? = null
 
     /** The post as liked here or anywhere else it shows. */
     private val latestFloor = floor.withLatestEntities(client) { it?.copy(post = post(it.post)) }
@@ -160,12 +165,22 @@ class SubPostsViewModel @AssistedInject constructor(
         fun check(author: User, content: List<PostContent>) = rules.check(
             author, content, BlockPlace.Thread, forum = forumName, byThreadAuthor = threadAuthorId != 0L && author.id == threadAuthorId,
         )
-        val items = blocked.map(Triple(rules, forumName, threadAuthorId), pager.items) { SubPostItem(it, check(it.author, it.content)) }
-            .toImmutableList()
+        val memoKey = Triple(rules, forumName, threadAuthorId)
+        val items = blocked.map(memoKey, pager.items) { SubPostItem(it, check(it.author, it.content)) }
+        val currentPost = floor?.post
+        val postBlock = if (currentPost === lastPostChecked && memoKey == lastPostBlockKey) {
+            lastPostBlock
+        } else {
+            currentPost?.let { check(it.author, it.content) }.also {
+                lastPostChecked = currentPost
+                lastPostBlockKey = memoKey
+                lastPostBlock = it
+            }
+        }
         SubPostsState(
             threadId = threadId,
-            post = floor?.post,
-            postBlock = floor?.post?.let { check(it.author, it.content) },
+            post = currentPost,
+            postBlock = postBlock,
             threadAuthorId = floor?.threadAuthorId ?: 0L,
             forum = floor?.forum,
             subPosts = PagerState(

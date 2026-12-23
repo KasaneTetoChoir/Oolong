@@ -37,7 +37,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import oolong.client.BuildConfig
@@ -72,9 +75,14 @@ fun AboutPage(
 ) {
     val available by viewModel.available.collectAsStateWithLifecycle()
     val aurora = remember { AuroraState() }
-    // The light holds still with motion reduced
+    // The light holds still with motion reduced or when paused/covered
     val reduced = LocalReduceMotion.current
-    LaunchedEffect(reduced) { if (!reduced) aurora.drift() }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(reduced, lifecycle) {
+        if (!reduced) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { aurora.drift() }
+        }
+    }
     // A short version of the landing page's entrance: this page is opened again and again
     val shown = remember { Animatable(0f) }
     LaunchedEffect(Unit) { shown.animateTo(1f, Motion.settle()) }

@@ -1,11 +1,15 @@
 package oolong.client.data.block
 
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
@@ -21,8 +25,6 @@ import oolong.client.model.PostContent
 import oolong.client.model.TextSpan
 import oolong.client.model.ThreadSummary
 import oolong.client.model.User
-import oolong.client.model.flat
-import oolong.client.model.tests
 import oolong.client.model.wordText
 import java.text.Normalizer
 import java.util.BitSet
@@ -142,14 +144,20 @@ fun BlockRules.check(thread: ThreadSummary, place: BlockPlace): BlockVerdict? {
  */
 class BlockMemo<T : Any, R : Any> {
     private var key: Any? = null
+    private var lastItems: List<T>? = null
+    private var lastResult: ImmutableList<R>? = null
     private var done = IdentityHashMap<T, R>()
 
     @Synchronized
-    fun map(key: Any, items: List<T>, transform: (T) -> R): List<R> {
+    fun map(key: Any, items: List<T>, transform: (T) -> R): ImmutableList<R> {
+        val prev = lastResult
+        if (key == this.key && items === lastItems && prev != null) return prev
         val before = if (key == this.key) done else IdentityHashMap()
         val now = IdentityHashMap<T, R>(items.size)
-        val result = items.map { item -> now.getOrPut(item) { before[item] ?: transform(item) } }
+        val result = items.map { item -> now.getOrPut(item) { before[item] ?: transform(item) } }.toImmutableList()
         this.key = key
+        this.lastItems = items
+        this.lastResult = result
         done = now
         return result
     }
@@ -275,16 +283,7 @@ private class CompiledRule(val rule: BlockRule, words: Keywords) {
     // turned around, it would otherwise match everything
     private val test: Test = compile(rule.condition, words)?.test ?: { false }
 
-    // A rule only about forums blocks their threads elsewhere; opening the forum itself shows them
-    private val forumOnly = rule.condition.tests.let { tests -> tests.isNotEmpty() && tests.all { it is Condition.Forum } } &&
-        rule.condition.flat()?.tests?.none { it.negated } == true
-
-    fun matches(subject: Subject): Boolean {
-        val place = subject.item.place
-        if (!rule.scope.covers(place)) return false
-        if (forumOnly && place == BlockPlace.Forum) return false
-        return test(subject)
-    }
+    fun matches(subject: Subject): Boolean = rule.scope.covers(subject.item.place) && test(subject)
 }
 
 /**
@@ -353,7 +352,10 @@ private fun compile(condition: Condition, words: Keywords): Compiled? = when (co
         )
     }
     is Condition.Has -> cheap { subject -> condition.kind in subject.item.kinds }
-    is Condition.Only -> cheap { subject -> subject.item.kinds == setOf(condition.kind) && subject.item.length == 0 }
+    is Condition.Only -> cheap { subject ->
+        val kinds = subject.item.kinds
+        kinds.size == 1 && condition.kind in kinds && subject.item.length == 0
+    }
     is Condition.ShorterThan -> condition.length.takeIf { it > 0 }?.let { length -> cheap { subject -> subject.item.length < length } }
 }
 
@@ -489,6 +491,7 @@ class DatabaseBlockRuleSource @Inject constructor(
             BlockOptions(hideByDefault, lowLevel = (below.toIntOrNull() ?: DefaultLowLevel).takeIf { lowLevelOn })
         },
     ) { rules, options -> blockRulesOf(rules, options, onHit = hits::record) }
+        .flowOn(Dispatchers.Default)
         .shareIn(scope, SharingStarted.Eagerly, replay = 1)
 
     /**
@@ -521,8 +524,8 @@ class DatabaseBlockRuleSource @Inject constructor(
                 flushing = false
                 pending.toMap().also { pending.clear() }
             }
-            val at = System.currentTimeMillis()
-            counts.forEach { (id, count) -> dao.addHits(id, count, at) }
+            if (counts.isEmpty()) return
+            dao.addHitsBatch(counts, System.currentTimeMillis())
         }
     }
 

@@ -35,4 +35,6 @@ message HeadImgs {
   string play_url = 25;
   CoverImageColor cover_image_color = 26;
   repeated VideoImageColor video_image_color = 27;
+  // 1 a picture of the forum's own, 2 a plain gradient, 3 an advert
+  int32 type = 28;
 }

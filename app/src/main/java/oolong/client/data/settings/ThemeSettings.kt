@@ -179,20 +179,28 @@ data class ThemeSettings(
         private val OldWallpaperColorKey = stringPreferencesKey(ThemeUtil.KEY_TRANSLUCENT_PRIMARY_COLOR)
 
         /** Whether [prefs] hold a colour picked for the wallpaper alone, from before it took the theme colour. */
-        fun hasWallpaperColor(prefs: Preferences): Boolean = prefs[OldWallpaperColorKey] != null
+        fun hasWallpaperColor(prefs: Preferences): Boolean = prefs.old(OldWallpaperColorKey) != null
 
         /**
          * Moves the colour picked for the wallpaper alone to the theme colour, as a custom one, if
          * the wallpaper is shown and no custom colour is kept; otherwise it is dropped.
          */
         fun moveWallpaperColor(prefs: MutablePreferences) {
-            val color = prefs.remove(OldWallpaperColorKey) ?: return
+            val color = prefs.old(OldWallpaperColorKey)
+            prefs.remove(OldWallpaperColorKey)
+            if (color == null) return
             if (prefs[BackgroundKey] != BACKGROUND_WALLPAPER || prefs[CustomColorKey] != null) return
             prefs[CustomColorKey] = color
             prefs[AccentKey] = ThemeUtil.THEME_CUSTOM
             // It was used throughout over the wallpaper
             prefs[StyleKey] = ColorStyle.Bright.value
         }
+
+        /**
+         * The value an older build left under [key], or null when there is none or it is of
+         * another type, as some builds of other apps whose data was moved here kept them.
+         */
+        private inline fun <reified T> Preferences.old(key: Preferences.Key<T>): T? = asMap()[key] as? T
 
         private val OldThemeKey = stringPreferencesKey(ThemeUtil.KEY_THEME)
         private val OldLightThemeKey = stringPreferencesKey(ThemeUtil.KEY_OLD_THEME)
@@ -221,24 +229,24 @@ data class ThemeSettings(
          * overwritten on every switch between light and dark, keeping the light theme aside meanwhile.
          */
         fun migrate(prefs: Preferences): ThemeSettings {
-            val theme = prefs[OldThemeKey] ?: ThemeUtil.THEME_DEFAULT
+            val theme = prefs.old(OldThemeKey) ?: ThemeUtil.THEME_DEFAULT
             val night = ThemeUtil.isNightMode(theme)
             fun lightOrDefault(name: String?) = name?.takeUnless { ThemeUtil.isNightMode(it) } ?: ThemeUtil.THEME_DEFAULT
-            val aside = lightOrDefault(prefs[OldLightThemeKey])
+            val aside = lightOrDefault(prefs.old(OldLightThemeKey))
             val light = if (night) aside else theme
             val wallpaper = ThemeUtil.isTranslucentTheme(light)
             // The translucent theme kept the theme picked before it aside
             val (base, style) = fromLightTheme(if (wallpaper) aside else light)
-            val dynamic = prefs[OldDynamicKey] == true && !wallpaper
+            val dynamic = prefs.old(OldDynamicKey) == true && !wallpaper
             return ThemeSettings(
                 appearance = when {
-                    prefs[OldFollowSystemKey] ?: true -> Appearance.System
+                    prefs.old(OldFollowSystemKey) ?: true -> Appearance.System
                     night -> Appearance.Dark
                     else -> Appearance.Light
                 },
                 accent = if (dynamic) ACCENT_DYNAMIC else base,
                 style = if (dynamic) ColorStyle.Monet else style,
-                darkTheme = (if (night) darkOrNull(theme) else null) ?: darkOrNull(prefs[DarkThemeKey]) ?: ThemeUtil.THEME_AMOLED_DARK,
+                darkTheme = (if (night) darkOrNull(theme) else null) ?: darkOrNull(prefs.old(DarkThemeKey)) ?: ThemeUtil.THEME_AMOLED_DARK,
                 wallpaper = wallpaper,
             )
         }

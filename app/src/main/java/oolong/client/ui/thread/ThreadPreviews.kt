@@ -51,7 +51,7 @@ internal object ThreadPreviewData {
         abstract = "",
         firstPostId = 1,
         firstPost = text("列表里带过来的一楼摘要"),
-        replyCount = 120,
+        replyCount = 119,
         agree = Agree(count = 2_345, agreed = true),
     )
 

@@ -38,12 +38,13 @@ internal object WidgetPreviews {
     /** Sets the previews not yet set by this version; those turned away are tried at the next start. */
     fun publishOnce(context: Context, scope: CoroutineScope) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val done = prefs.getStringSet(DONE_KEY, emptySet()).orEmpty()
-        val missing = receivers.filter { mark(it.java.name) !in done }
-        if (missing.isEmpty()) return
-        scope.launch(Dispatchers.Default) {
-            val manager = GlanceAppWidgetManager(context)
+        val app = context.applicationContext
+        scope.launch(Dispatchers.IO) {
+            val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val done = prefs.getStringSet(DONE_KEY, emptySet()).orEmpty()
+            val missing = receivers.filter { mark(it.java.name) !in done }
+            if (missing.isEmpty()) return@launch
+            val manager = GlanceAppWidgetManager(app)
             val set = missing.filter {
                 runCatching { manager.setWidgetPreviews(it) }.getOrNull() == GlanceAppWidgetManager.SET_WIDGET_PREVIEWS_RESULT_SUCCESS
             }

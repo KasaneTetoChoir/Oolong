@@ -60,6 +60,7 @@ import oolong.client.ui.designsystem.pageAccentOrPrimary
 import oolong.client.ui.designsystem.rememberScrollProgress
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.designsystem.theme.Symbols
+import oolong.client.ui.designsystem.trimToCharacters
 import oolong.client.util.StringUtil
 import oolong.client.util.StringUtil.getShortNumString
 import oolong.core.designsystem.theme.Motion
@@ -243,8 +244,22 @@ private fun ProfileStats(user: UserProfile) {
 @Composable
 private fun ProfileStat(value: String, label: String, onClick: (() -> Unit)? = null) {
     Column(modifier = if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier) {
-        Text(text = value, fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, color = ExtendedTheme.colors.text)
-        Text(text = label, style = MaterialTheme.typography.caption, color = ExtendedTheme.colors.textSecondary)
+        // Trimmed to the characters, so 「万」 from a fallback font with taller lines can't push one column down
+        Text(
+            text = value,
+            fontSize = 20.sp,
+            lineHeight = 24.sp,
+            fontWeight = FontWeight.Bold,
+            color = ExtendedTheme.colors.text,
+            modifier = Modifier.trimToCharacters(20.sp),
+        )
+        Spacer(modifier = Modifier.height(5.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.caption,
+            color = ExtendedTheme.colors.textSecondary,
+            modifier = Modifier.trimToCharacters(MaterialTheme.typography.caption.fontSize),
+        )
     }
 }
 

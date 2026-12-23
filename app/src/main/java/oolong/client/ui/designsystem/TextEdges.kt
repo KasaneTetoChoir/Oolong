@@ -9,10 +9,10 @@ import androidx.compose.ui.unit.TextUnit
 import kotlin.math.roundToInt
 
 /** Where a Chinese character's square sits on its line: from this far above the baseline… */
-private const val EmBoxTop = 0.88f
+internal const val EmBoxTop = 0.88f
 
 /** …to this far below it. */
-private const val EmBoxBottom = 0.12f
+internal const val EmBoxBottom = 0.12f
 
 /**
  * Lays a text out as tall as the characters it draws, from the top of its first line's

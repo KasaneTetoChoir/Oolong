@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +68,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import oolong.client.R
 import oolong.client.arch.LoadStatus
+import oolong.client.data.thread.NewReplies
+import oolong.client.data.thread.ThreadQuery
 import oolong.client.data.thread.ThreadSort
 import oolong.client.media.ImageUtil
 import oolong.client.model.LoadPicPageData
@@ -81,6 +84,7 @@ import oolong.client.ui.components.SharedThreadCard
 import oolong.client.ui.components.loadMoreFooter
 import oolong.client.ui.designsystem.Container
 import oolong.client.ui.designsystem.ContentSwap
+import oolong.client.ui.designsystem.ContextMenuItem
 import oolong.client.ui.designsystem.EndPull
 import oolong.client.ui.designsystem.GlassTopBarItemHeight
 import oolong.client.ui.designsystem.LocalPressedByGlass
@@ -90,6 +94,8 @@ import oolong.client.ui.designsystem.Refocus
 import oolong.client.ui.designsystem.SegmentedControl
 import oolong.client.ui.designsystem.ToggleIcon
 import oolong.client.ui.designsystem.WavyLoader
+import oolong.client.ui.designsystem.choiceMenuItems
+import oolong.client.ui.designsystem.clickMenu
 import oolong.client.ui.designsystem.floatingGlass
 import oolong.client.ui.designsystem.matchedGeometryAnchor
 import oolong.client.ui.designsystem.motionItem
@@ -105,7 +111,7 @@ import oolong.core.designsystem.theme.PressFeedback
 import oolong.core.designsystem.theme.SmoothCornerShape
 
 private const val FIRST_POST_KEY = "FirstPost"
-private const val POST_KEY_PREFIX = "Post_"
+internal const val POST_KEY_PREFIX = "Post_"
 
 /** The index of the first reply in the list, after the first floor and the reply count header. */
 internal const val FIRST_REPLY_INDEX = 1
@@ -184,10 +190,11 @@ private fun ThreadPosts(
 
     TrackReadPosition(listState, firstPost?.id, onEvent)
 
-    val newestFirst = state.query.sort == ThreadSort.NewestFirst
+    // Newest first, pulling down brings the replies written since, as reloading would
+    val newAtTop = state.query.sort.newReplies == NewReplies.AtTop
     // The first load shows its own indicator in the list
     val pullRefreshing = !loadingFirstTime &&
-        (if (newestFirst) posts.prepend == LoadStatus.Loading else posts.refresh == LoadStatus.Loading)
+        (if (newAtTop) posts.prepend == LoadStatus.Loading else posts.refresh == LoadStatus.Loading)
     val options = PostCardOptions(
         threadAuthorId = state.thread?.author?.id ?: firstPost?.author?.id ?: 0L,
         hideBlocked = preferences.hideBlocked,
@@ -204,13 +211,13 @@ private fun ThreadPosts(
     LoadMoreEffect(listState, enabled = posts.hasMore && posts.append == LoadStatus.Idle, onLoadMore = { onEvent(ThreadEvent.LoadMore) })
     PullRefresh(
         refreshing = pullRefreshing,
-        onRefresh = { onEvent(if (newestFirst) ThreadEvent.LoadPrevious else ThreadEvent.Refresh) },
-        enabled = posts.hasPrevious || newestFirst,
+        onRefresh = { onEvent(if (newAtTop) ThreadEvent.LoadPrevious else ThreadEvent.Refresh) },
+        enabled = posts.hasPrevious || state.query.sort.newReplies != NewReplies.AtEnd,
         indicatorTop = padding.calculateTopPadding(),
         endPull = when {
             firstLoad || posts.hasMore -> EndPull.None
-            newestFirst -> EndPull.Tease
-            else -> EndPull.Action { onEvent(ThreadEvent.LoadLatest) }
+            state.query.sort.newReplies == NewReplies.AtEnd -> EndPull.Action { onEvent(ThreadEvent.LoadLatest) }
+            else -> EndPull.Tease
         },
     ) {
         MyLazyColumn(
@@ -226,12 +233,24 @@ private fun ThreadPosts(
             if (state.thread != null) {
                 item(key = THREAD_HEADER_KEY) { ThreadHeader(state, onEvent) }
             }
-            if (posts.hasPrevious && !newestFirst) {
+            if (state.showsLoadPrevious) {
                 item(key = "LoadPrevious") { LoadPreviousButton(loading = posts.prepend == LoadStatus.Loading, onEvent = onEvent) }
             }
             itemsIndexed(
                 items = posts.items,
                 key = { _, it -> "$POST_KEY_PREFIX${it.post.id}" },
+                contentType = { _, it ->
+                    val post = it.post
+                    val hasReplies = post.subPostCount > 0 && post.subPosts.isNotEmpty()
+                    val hasMedia = post.content.any { block -> block !is PostContent.Text }
+                    when {
+                        it.block != null -> "Blocked"
+                        hasMedia && hasReplies -> "MediaWithReplies"
+                        hasMedia -> "Media"
+                        hasReplies -> "PlainWithReplies"
+                        else -> "PlainText"
+                    }
+                },
             ) { index, item ->
                 // Floors come and go by fading, as on switching to the author's or the other order;
                 // they don't glide, as their heights change all the time with pictures and replies
@@ -257,7 +276,7 @@ private fun ThreadPosts(
             loadMoreFooter(
                 append = if (firstLoad) posts.refresh else posts.append,
                 hasMore = posts.hasMore,
-                pullToLoadLatest = !newestFirst && !firstLoad,
+                pullToLoadLatest = state.query.sort.newReplies == NewReplies.AtEnd && !firstLoad,
                 // While the replies load anew, as after switching to the author's posts or the
                 // other order, the floor and the reply header can stay where they were
                 fillScreen = firstLoad && state.thread != null,
@@ -332,7 +351,7 @@ internal fun ThreadHeader(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = stringResource(R.string.title_thread_header, "${(state.thread?.replyCount ?: 1) - 1}"),
+                text = stringResource(R.string.title_thread_header, "${state.thread?.replyCount ?: 0}"),
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
                 color = ExtendedTheme.colors.text,
@@ -340,8 +359,9 @@ internal fun ThreadHeader(
             Spacer(modifier = Modifier.weight(1f))
             // Controls, so their text grows only as far as the bars' does, leaving the count its room
             CapTextScale {
-                SortSwitch(
-                    newestFirst = state.query.sort == ThreadSort.NewestFirst,
+                SortButton(
+                    query = state.query,
+                    hasPick = state.hasPick,
                     onEvent = onEvent,
                     modifier = Modifier.padding(end = 8.dp),
                 )
@@ -357,25 +377,65 @@ internal fun ThreadHeader(
     }
 }
 
-/** The header's newest-first switch: as tall as the switch beside it, its track darker while on. */
+/**
+ * The header's order button, opening the orders to pick from: as tall as the switch beside it,
+ * its track darker while the replies aren't oldest first.
+ */
 @Composable
-private fun SortSwitch(newestFirst: Boolean, onEvent: (ThreadEvent) -> Unit, modifier: Modifier = Modifier) {
+private fun SortButton(query: ThreadQuery, hasPick: Boolean, onEvent: (ThreadEvent) -> Unit, modifier: Modifier = Modifier) {
     val colors = ExtendedTheme.colors
-    val track by animateColorAsState(if (newestFirst) colors.text.copy(alpha = 0.12f) else colors.chip, Motion.snap(), label = "sortTrack")
-    FilterSwitch(
-        checked = newestFirst,
-        label = stringResource(R.string.title_sort),
-        notice = stringResource(if (newestFirst) R.string.toast_oldest_first else R.string.toast_newest_first),
-        onToggle = { onEvent(ThreadEvent.ToggleSort) },
+    val turned = query.sort != ThreadSort.OldestFirst
+    val track by animateColorAsState(if (turned) colors.text.copy(alpha = 0.12f) else colors.chip, Motion.snap(), label = "sortTrack")
+    val items = sortMenuItems(query, hasPick, onEvent)
+    Box(
         modifier = modifier
-            .size(SortSwitchSize)
-            .background(track, CircleShape),
+            .size(SortButtonSize)
+            .clip(CircleShape)
+            .background(track)
+            .clickMenu(items = items, indication = PressFeedback.overlay(CircleShape))
+            .sortSemantics(query.sort),
+        contentAlignment = Alignment.Center,
     ) {
-        SortIcon(flipped = newestFirst, tint = if (newestFirst) colors.text else colors.textSecondary)
+        SortIcon(sort = query.sort, tint = if (turned) colors.text else colors.textSecondary)
     }
 }
 
-private val SortSwitchSize = 38.dp
+private val SortButtonSize = 38.dp
+
+/**
+ * The orders the replies can take, the one they're in checked; a saved copy has no server's pick,
+ * nor do the threads that lack one.
+ */
+@Composable
+internal fun sortMenuItems(query: ThreadQuery, hasPick: Boolean, onEvent: (ThreadEvent) -> Unit): () -> List<ContextMenuItem> {
+    val names = ThreadSort.entries.associateWith { stringResource(it.title) }
+    return {
+        val sorts = if (query.offline || !hasPick) MenuSorts - ThreadSort.Hottest else MenuSorts
+        choiceMenuItems(sorts.map { it to names.getValue(it) }, query.sort) { onEvent(ThreadEvent.SetSort(it)) }
+    }
+}
+
+private val MenuSorts = listOf(ThreadSort.Hottest, ThreadSort.OldestFirst, ThreadSort.NewestFirst)
+
+/** The name of an order of the replies. */
+internal val ThreadSort.title: Int
+    get() = when (this) {
+        ThreadSort.Hottest -> R.string.sort_hottest
+        ThreadSort.OldestFirst -> R.string.sort_oldest_first
+        ThreadSort.NewestFirst -> R.string.sort_newest_first
+    }
+
+/** Read out as the order button, saying the order the replies are in. */
+@Composable
+private fun Modifier.sortSemantics(sort: ThreadSort): Modifier {
+    val label = stringResource(R.string.title_sort)
+    val value = stringResource(sort.title)
+    return semantics {
+        contentDescription = label
+        stateDescription = value
+        role = Role.DropdownList
+    }
+}
 
 @Composable
 private fun LoadPreviousButton(loading: Boolean, onEvent: (ThreadEvent) -> Unit) {
@@ -411,12 +471,16 @@ private fun LoadPreviousButton(loading: Boolean, onEvent: (ThreadEvent) -> Unit)
     }
 }
 
+/** Whether the list starts with a button for the page before, which newest first is pulled for. */
+private val ThreadState.showsLoadPrevious: Boolean
+    get() = posts.hasPrevious && query.sort.newReplies != NewReplies.AtTop
+
 /** Where [postId] is in the list, or null when it isn't loaded. */
 internal fun ThreadState.indexOfPost(postId: Long): Int? {
     if (postId == firstPost?.id) return 0
     val index = posts.items.indexOfFirst { it.post.id == postId }
     if (index == -1) return null
-    val loadPrevious = if (posts.hasPrevious && query.sort != ThreadSort.NewestFirst) 1 else 0
+    val loadPrevious = if (showsLoadPrevious) 1 else 0
     return FIRST_REPLY_INDEX + 1 + loadPrevious + index
 }
 
@@ -427,13 +491,19 @@ private fun TrackReadPosition(listState: LazyListState, firstPostId: Long?, onEv
     val currentFirstPostId by rememberUpdatedState(firstPostId)
     LaunchedEffect(listState) {
         snapshotFlow {
-            listState.layoutInfo.visibleItemsInfo
-                .lastOrNull { (it.key as? String)?.startsWith(POST_KEY_PREFIX) == true }
-                ?.let { (it.key as String).removePrefix(POST_KEY_PREFIX).toLongOrNull() }
-                ?: currentFirstPostId?.takeIf { it != 0L }
+            val visible = listState.layoutInfo.visibleItemsInfo
+            for (i in visible.lastIndex downTo 0) {
+                val k = visible[i].key as? String
+                if (k != null && k.startsWith(POST_KEY_PREFIX)) return@snapshotFlow k
+            }
+            null
         }
             .distinctUntilChanged()
-            .collect { postId -> if (postId != null) currentOnEvent(ThreadEvent.ReadUpTo(postId)) }
+            .collect { key ->
+                val postId = key?.removePrefix(POST_KEY_PREFIX)?.toLongOrNull()
+                    ?: currentFirstPostId?.takeIf { it != 0L }
+                if (postId != null) currentOnEvent(ThreadEvent.ReadUpTo(postId))
+            }
     }
 }
 
@@ -483,13 +553,15 @@ private fun rememberPhotoViewData(state: ThreadState): (Post, PostContent.Image)
  */
 @Composable
 internal fun ThreadFilterSwitches(
-    seeLz: Boolean,
-    newestFirst: Boolean,
+    query: ThreadQuery,
+    hasPick: Boolean,
     onEvent: (ThreadEvent) -> Unit,
     shown: () -> Float,
 ) {
+    val seeLz = query.seeLz
     val colors = ExtendedTheme.colors
-    val visible by remember { derivedStateOf { shown() > 0.05f } }
+    val visible by remember(shown) { derivedStateOf { shown() > 0.05f } }
+    val drawn by remember(shown) { derivedStateOf { shown() > 0f } }
     Row(
         modifier = Modifier
             .graphicsLayer {
@@ -504,7 +576,7 @@ internal fun ThreadFilterSwitches(
                 transformOrigin = TransformOrigin(1f, 0.5f)
             }
             .height(GlassTopBarItemHeight)
-            .floatingGlass(SmoothCornerShape.Capsule, pressable = true)
+            .then(if (drawn) Modifier.floatingGlass(SmoothCornerShape.Capsule, pressable = true) else Modifier)
             .padding(SwitchInset)
             // Hidden, they take no taps, nor a screen reader's attention
             .then(if (visible) Modifier else Modifier.clearAndSetSemantics {}),
@@ -513,15 +585,20 @@ internal fun ThreadFilterSwitches(
         val pill = if (colors.background.alpha < 1f) colors.sheet else colors.background
         // Their glass answers presses on them as one piece
         CompositionLocalProvider(LocalPressedByGlass provides true) {
-            BarSwitch(
-                checked = newestFirst,
-                enabled = visible,
-                label = stringResource(R.string.title_sort),
-                notice = stringResource(if (newestFirst) R.string.toast_oldest_first else R.string.toast_newest_first),
-                onToggle = { onEvent(ThreadEvent.ToggleSort) },
-            ) { on ->
-                val sortTint by animateColorAsState(if (on) pill else colors.textSecondary, Motion.snap(), label = "sortTint")
-                SortIcon(flipped = on, tint = sortTint)
+            val turned = query.sort != ThreadSort.OldestFirst
+            val sortPill by animateColorAsState(if (turned) colors.text else colors.text.copy(alpha = 0f), Motion.snap(), label = "sortPill")
+            val sortTint by animateColorAsState(if (turned) pill else colors.textSecondary, Motion.snap(), label = "sortTint")
+            Box(
+                modifier = Modifier
+                    .size(GlassTopBarItemHeight - SwitchInset * 2)
+                    .clip(CircleShape)
+                    .background(sortPill)
+                    // On the bar's glass, which answers the press
+                    .clickMenu(items = sortMenuItems(query, hasPick, onEvent), enabled = visible, indication = null)
+                    .sortSemantics(query.sort),
+                contentAlignment = Alignment.Center,
+            ) {
+                SortIcon(sort = query.sort, tint = sortTint)
             }
             BarSwitch(
                 checked = seeLz,
@@ -616,16 +693,33 @@ private fun FilterSwitch(
     }
 }
 
-/** The order icon, turned upside down for newest first. */
+/** The order icon, turned upside down for newest first, and a flame for the server's pick. */
 @Composable
-internal fun SortIcon(flipped: Boolean, tint: Color) {
-    val turn by animateFloatAsState(if (flipped) 1f else 0f, Motion.snap(), label = "sortTurn")
-    Icon(
-        imageVector = Symbols.Sort,
-        contentDescription = null,
-        tint = tint,
-        modifier = Modifier.graphicsLayer { scaleY = 1f - 2f * turn },
-    )
+internal fun SortIcon(sort: ThreadSort, tint: Color) {
+    val turn by animateFloatAsState(if (sort == ThreadSort.NewestFirst) 1f else 0f, Motion.snap(), label = "sortTurn")
+    val hot by animateFloatAsState(if (sort == ThreadSort.Hottest) 1f else 0f, Motion.snap(), label = "sortHot")
+    Box(contentAlignment = Alignment.Center) {
+        Icon(
+            imageVector = Symbols.Sort,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.graphicsLayer {
+                scaleY = 1f - 2f * turn
+                alpha = (1f - hot).coerceIn(0f, 1f)
+            },
+        )
+        Icon(
+            imageVector = Symbols.LocalFireDepartment,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.graphicsLayer {
+                alpha = hot.coerceIn(0f, 1f)
+                val scale = 0.6f + 0.4f * hot
+                scaleX = scale
+                scaleY = scale
+            },
+        )
+    }
 }
 
 private val SwitchInset = 4.dp
@@ -665,4 +759,4 @@ internal fun Modifier.landedGlow(postId: Long, landed: LandedFloor?): Modifier {
 }
 
 private const val LandedHoldMillis = 500L
-private const val LandedAlpha = 0.12f
+internal const val LandedAlpha = 0.12f

@@ -290,10 +290,10 @@ fun SearchScreen(
             when (shown) {
                 SearchBody.Results -> LazyLoadHorizontalPager(
                     state = pagerState,
-                    key = { pages[it].id },
+                    key = { pages.getOrNull(it)?.id ?: it },
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    pages[it].content(paddingValues)
+                    pages.getOrNull(it)?.content?.invoke(paddingValues)
                 }
 
                 SearchBody.Suggestions -> SearchSuggestionList(

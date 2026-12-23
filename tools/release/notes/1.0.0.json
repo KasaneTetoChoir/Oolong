@@ -1,0 +1,120 @@
+{
+  "zh": {
+    "全新设计": [
+      "液态玻璃\n顶栏与底栏采用半透明玻璃材质，内容延伸至整个屏幕，浏览时界面自动收起",
+      "连贯过渡\n页面从点按的位置展开，返回时回到原处",
+      "跟手交互\n动画跟随手指，可随时中断；侧滑返回时可预览上一页",
+      "外观调节\n可调节玻璃的通透程度，或切换为不透明的经典样式"
+    ],
+    "阅读": [
+      "全新排版\n楼层与楼中楼层次分明，正文行距在不同设备上保持一致",
+      "楼中楼\n提供时间线与经典两种样式，可在楼层下直接展开、排序和点赞",
+      "沉浸阅读\n将楼主的连载更新整理为按章节排列的正文",
+      "只看楼主与倒序\n在楼层标题旁直接切换，阅读位置保持不变",
+      "离线保存\n保存帖子，无网络时也可阅读"
+    ],
+    "图片与视频": [
+      "看图\n从缩略图放大打开，显示所在楼层并可跳转；支持识别并复制图片中的文字",
+      "视频\n在独立的播放页中播放，支持倍速、保存和小窗播放",
+      "图片编辑\n支持裁剪、调节、标注和添加文字，可自动识别手机号、身份证号等信息并打码",
+      "选择图片\n支持大图预览、滑动多选和拖动排序"
+    ],
+    "浏览": [
+      "吧页\n采用该吧的主题色，各标签分别保留浏览位置",
+      "热门\n汇集近一天的热议话题、帖子榜和吧榜，话题提供独立页面",
+      "常逛的吧\n关注的吧以双列展示，最近访问的吧置于首页顶部",
+      "消息\n回复、提到和点赞分类查看"
+    ],
+    "屏蔽": [
+      "长按屏蔽\n长按帖子或回复，即可屏蔽用户、吧或关键词",
+      "规则设置\n条件可自由组合，可限定生效的吧和有效期，并显示命中次数",
+      "折叠显示\n被屏蔽的内容折叠显示并注明原因，搜索结果同样适用",
+      "官方活动帖\n默认不显示官方活动帖",
+      "导入导出\n屏蔽规则可导出备份，并在其他设备上导入"
+    ],
+    "签到": [
+      "定时签到\n按设定时间自动签到；错过设定时间时，将尽快完成签到",
+      "签到进度\n通知与首页实时显示签到进度"
+    ],
+    "个性化": [
+      "主题色\n任选一种颜色即可生成完整配色，适配浅色与深色模式",
+      "壁纸主题\n以模糊处理的壁纸作为背景，文字颜色随壁纸明暗自动调整",
+      "字体大小\n提供更大的调节范围，也可跟随系统设置",
+      "减弱动态效果\n以淡入淡出代替缩放与回弹；系统关闭动画时自动启用",
+      "英文界面\n支持切换为英文"
+    ],
+    "账号与隐私": [
+      "多账号\n点按底栏头像即可切换账号，浏览与搜索记录按账号分别保存",
+      "「我」页\n集中展示收藏、浏览记录、我的点赞与我的回复",
+      "无痕浏览\n开启后不保存浏览与搜索记录，也可完全关闭浏览记录",
+      "隐藏 IP 属地\n可隐藏楼层与个人主页中的 IP 属地",
+      "拉黑\n可在用户主页拉黑，并分别限制关注、互动与私信",
+      "剪贴板\n减少读取剪贴板，复制的链接仅提示一次"
+    ],
+    "桌面与大屏": [
+      "桌面小部件\n提供热议话题、帖子榜、吧动态和常逛的吧，可在小部件中直接签到",
+      "平板与折叠屏\n采用双栏布局与侧边导航栏，支持在新窗口中打开帖子",
+      "键盘与鼠标\n支持右键菜单、快捷键与滚轮缩放",
+      "App Functions\n系统中的智能助手可调用 Oolong，查看热议话题、搜索和阅读帖子"
+    ]
+  },
+  "en": {
+    "New design": [
+      "Liquid glass\nTranslucent glass top and bottom bars, with content reaching the edges of the screen and bars that tuck away as you browse",
+      "Seamless transitions\nPages open from where you tap and return there when you go back",
+      "Responsive gestures\nAnimations follow your finger and can be interrupted at any time; swipe back to preview the previous page",
+      "Appearance\nAdjust how translucent the glass is, or switch to the opaque Classic style"
+    ],
+    "Reading": [
+      "New layout\nReplies and comments are clearly layered, with consistent line spacing across devices",
+      "Comments\nChoose the Timeline or Classic style; expand, sort and like comments right under a reply",
+      "Reader\nGathers the OP's serial updates into chapters",
+      "OP only and reverse order\nSwitch right beside the reply headings without losing your place",
+      "Offline threads\nSave threads to read without a connection"
+    ],
+    "Photos and videos": [
+      "Photo viewer\nOpens from the thumbnail and shows which reply a photo is in, with a jump to it; recognise and copy text in photos",
+      "Videos\nPlay in their own player, with playback speed, saving and picture-in-picture",
+      "Photo editing\nCrop, adjust, mark up and add text; phone numbers, ID numbers and similar details can be found and masked automatically",
+      "Photo picker\nLarge previews, swipe to select several and drag to reorder"
+    ],
+    "Browsing": [
+      "Forums\nEach forum takes on its own theme colour, and every tab keeps its place",
+      "Trending\nHot topics, top threads and top forums from the past day, with a page for each topic",
+      "Your forums\nFollowed forums in two columns, with recently visited ones at the top of Home",
+      "Inbox\nReplies, mentions and likes, each in its own list"
+    ],
+    "Hidden content": [
+      "Long press to hide\nLong press a thread or reply to hide a user, a forum or a keyword",
+      "Hiding rules\nCombine conditions freely, limit a rule to certain forums or a period of time, and see how often it matches",
+      "Collapsed content\nHidden content is collapsed with the reason shown, in search results too",
+      "Official event threads\nHidden by default",
+      "Import and export\nBack up your rules and import them on another device"
+    ],
+    "Check-in": [
+      "Scheduled check-in\nChecks in automatically at the time you set; if that time is missed, checks in as soon as possible",
+      "Check-in progress\nShown live in the notification and on Home"
+    ],
+    "Personalisation": [
+      "Accent colour\nPick any colour to get a full palette for light and dark mode",
+      "Wallpaper theme\nA blurred wallpaper as the background, with text colour following its brightness",
+      "Text size\nA wider range, or follow the system setting",
+      "Reduce motion\nFades in place of zoom and bounce effects; turns on automatically when system animations are off",
+      "English\nThe app is now available in English"
+    ],
+    "Accounts and privacy": [
+      "Multiple accounts\nTap your avatar in the bottom bar to switch accounts; history and searches are kept separately for each account",
+      "Me\nSaved threads, history, your likes and your replies in one place",
+      "Incognito\nBrowse without saving history or searches, or turn history off entirely",
+      "Hide IP location\nHide IP locations on replies and profiles",
+      "Block\nBlock users from their profile, and separately restrict following, interactions and private messages",
+      "Clipboard\nReads the clipboard less often, and suggests a copied link only once"
+    ],
+    "Home screen and large screens": [
+      "Widgets\nHot topics, top threads, forum updates and your forums, with check-in right from the widget",
+      "Tablets and foldables\nA two-pane layout with a navigation rail; open threads in a new window",
+      "Keyboard and mouse\nRight-click menus, keyboard shortcuts and scroll-wheel zoom",
+      "App Functions\nAssistants on your phone can use Oolong to see hot topics, search and read threads"
+    ]
+  }
+}

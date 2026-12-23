@@ -33,20 +33,6 @@ private val dataStoreInstance by lazy(mode = LazyThreadSafetyMode.SYNCHRONIZED) 
                         return currentData[stringPreferencesKey("dark_theme")] == "dark"
                     }
                 },
-                // The forum page's button no longer offers posting, which only ever hid the button
-                object : DataMigration<Preferences> {
-                    override suspend fun cleanUp() {}
-
-                    override suspend fun migrate(currentData: Preferences): Preferences {
-                        return currentData.toMutablePreferences().apply {
-                            set(stringPreferencesKey("forumFabFunction"), "hide")
-                        }.toPreferences()
-                    }
-
-                    override suspend fun shouldMigrate(currentData: Preferences): Boolean {
-                        return currentData[stringPreferencesKey("forumFabFunction")] == "post"
-                    }
-                },
                 // The theme was one name, rewritten on every switch between light and dark
                 object : DataMigration<Preferences> {
                     override suspend fun cleanUp() {}

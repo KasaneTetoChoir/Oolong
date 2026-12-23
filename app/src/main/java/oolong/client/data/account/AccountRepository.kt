@@ -75,14 +75,16 @@ class AccountRepository @Inject constructor(
 
     fun accountByUid(uid: String): Account? = accounts.value.firstOrNull { it.uid == uid }
 
-    /** Saves [account] over the account with the same uid, or as a new one, and sets its id. */
-    suspend fun save(account: Account) {
-        account.id = dao.saveByUid(account.toEntity())
+    /** Saves [account] over the account with the same uid, or as a new one, and returns it with its id. */
+    suspend fun save(account: Account): Account {
+        val savedId = dao.saveByUid(account.toEntity())
+        val saved = account.copy(id = savedId)
         val accounts = dao.getAll().map { it.toAccount() }
         _accounts.value = accounts
-        if (current.value?.uid == account.uid) {
-            _current.value = accounts.firstOrNull { it.id == account.id }
+        if (current.value?.uid == saved.uid) {
+            _current.value = accounts.firstOrNull { it.id == savedId }
         }
+        return saved
     }
 
     fun saveAsync(account: Account) {
@@ -92,7 +94,7 @@ class AccountRepository @Inject constructor(
     override fun switchTo(id: Int): Boolean {
         val account = accounts.value.firstOrNull { it.id == id } ?: return false
         _current.value = account
-        prefs.edit(commit = true) { putInt(KEY_CURRENT, id) }
+        prefs.edit { putInt(KEY_CURRENT, id) }
         return true
     }
 
@@ -106,25 +108,23 @@ class AccountRepository @Inject constructor(
             remote.login(bduss, sToken, firstLogin).also { nickname.await() }
         }
         InstallState.onLoginSucceeded(context)
-        val account = accountByUid(login.user.id)?.copy() ?: Account(uid = login.user.id)
-        account.apply {
-            this.bduss = bduss
-            this.sToken = sToken
-            this.cookie = cookie ?: bdussCookie(bduss)
-            uid = login.user.id
-            name = login.user.name
-            portrait = login.user.portrait
-            tbs = login.anti.tbs
-            if (uuid.isNullOrBlank()) uuid = UUID.randomUUID().toString()
+        val base = accountByUid(login.user.id) ?: Account(uid = login.user.id)
+        var account = base.copy(
+            bduss = bduss,
+            sToken = sToken,
+            cookie = cookie ?: bdussCookie(bduss),
+            uid = login.user.id,
+            name = login.user.name,
+            portrait = login.user.portrait,
+            tbs = login.anti.tbs,
+            uuid = base.uuid?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString(),
             // Ad blockers often stop the request for a new one; requests go without it then
-            this.zid = zid ?: SofireUtils.fetchZid().firstOrNull()
-        }
+            zid = zid ?: SofireUtils.fetchZid().firstOrNull(),
+        )
         runCatching { remote.userInfo(account.uid.toLong(), bduss, sToken) }.onSuccess { user ->
-            account.nameShow = user.nameShow
-            account.portrait = user.portrait
+            account = account.copy(nameShow = user.nameShow, portrait = user.portrait)
         }
         save(account)
-        account
     }
 
     /**
@@ -145,7 +145,7 @@ class AccountRepository @Inject constructor(
             switchTo(next.id)
         } else {
             _current.value = null
-            prefs.edit(commit = true) { clear() }
+            prefs.edit { clear() }
         }
         return next
     }

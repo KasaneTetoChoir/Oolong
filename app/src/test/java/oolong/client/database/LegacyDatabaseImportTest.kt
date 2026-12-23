@@ -48,7 +48,7 @@ class LegacyDatabaseImportTest {
             .also { database = it }
 
     @Test
-    fun `copies every table`() = runBlocking {
+    fun `copies every table but drafts`() = runBlocking {
         legacy(
             """INSERT INTO account (id, uid, name, bduss, tbs, portrait, stoken, cookie, nameshow, loadsuccess, uuid, zid, fansnum)
                VALUES (3, '42', 'name', 'bduss', 'tbs', 'portrait', 'stoken', 'cookie', '昵称', 1, 'uuid', 'zid', '12')""",
@@ -81,7 +81,8 @@ class LegacyDatabaseImportTest {
             BlockEntity(7, condition = BlockRule.Condition.Text(BlockRule.Pattern.Words(listOf("广告"))).toJson()),
             db.blockDao().all().first().single(),
         )
-        assertEquals("草稿", db.draftDao().content("h"))
+        // Drafts were kept by a hash of what they replied to, which no longer finds them
+        assertEquals(emptyList<String>(), db.draftDao().keys())
         assertEquals(listOf("52"), db.topForumDao().forumIds())
         assertEquals(listOf("关键词"), db.searchHistoryDao().all(owner = "42").map { it.content })
         assertEquals(listOf(Triple("42", "吧名", "吧内")), db.searchHistoryDao().allInForums().map { Triple(it.owner, it.forumName, it.content) })

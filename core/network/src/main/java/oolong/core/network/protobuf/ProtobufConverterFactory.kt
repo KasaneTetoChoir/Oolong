@@ -4,6 +4,7 @@ import com.squareup.wire.FieldEncoding
 import com.squareup.wire.Message
 import com.squareup.wire.ProtoAdapter
 import com.squareup.wire.ProtoReader
+import com.squareup.wire.WireField
 import okhttp3.ResponseBody
 import okio.Buffer
 import okio.ByteString
@@ -26,14 +27,31 @@ object ProtobufConverterFactory : Converter.Factory() {
         if (type !is Class<*> || !Message::class.java.isAssignableFrom(type)) return null
         @Suppress("UNCHECKED_CAST")
         val adapter = ProtoAdapter.get(type as Class<Message<*, *>>)
-        return Converter<ResponseBody, Any> { body ->
-            val bytes = body.use { it.byteString() }
-            val response = adapter.decode(bytes)
-            val error = readError(bytes)
-            if (error != null && error.error_code != 0) {
-                throw TiebaServerException(error.error_code, error.error_msg, response)
+        // Find a unique Error field at tag 1 (survives R8 field renaming because @WireField is
+        // runtime-retained) so we decode in a single streaming pass without buffering twice.
+        val errorField = type.declaredFields
+            .filter { it.type == Error::class.java && it.getAnnotation(WireField::class.java)?.tag == ERROR_TAG }
+            .singleOrNull()
+            ?.apply { isAccessible = true }
+        return if (errorField != null) {
+            Converter<ResponseBody, Any> { body ->
+                val response = body.use { adapter.decode(it.source()) }
+                val error = errorField.get(response) as? Error
+                if (error != null && error.error_code != 0) {
+                    throw TiebaServerException(error.error_code, error.error_msg, response)
+                }
+                response
             }
-            response
+        } else {
+            Converter<ResponseBody, Any> { body ->
+                val bytes = body.use { it.byteString() }
+                val response = adapter.decode(bytes)
+                val error = readError(bytes)
+                if (error != null && error.error_code != 0) {
+                    throw TiebaServerException(error.error_code, error.error_msg, response)
+                }
+                response
+            }
         }
     }
 

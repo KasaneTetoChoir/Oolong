@@ -1,9 +1,12 @@
 package oolong.client.data.offline
 
 import android.content.Context
-import oolong.client.ui.components.avatarName
-import oolong.client.ui.components.pictureName
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import oolong.client.media.avatarName
+import oolong.client.media.pictureName
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -20,7 +23,8 @@ internal object OfflineFiles {
 
     fun threadDir(context: Context, threadId: Long) = File(root(context), threadId.toString())
 
-    fun pageFile(context: Context, threadId: Long, page: Int) = File(File(threadDir(context, threadId), Pages), "%04d.bin".format(page))
+    fun pageFile(context: Context, threadId: Long, page: Int) =
+        File(File(threadDir(context, threadId), Pages), String.format(Locale.ROOT, "%04d.bin", page))
 
     /** The saved pages of [threadId] in order. */
     fun pageFiles(context: Context, threadId: Long): List<File> =
@@ -41,6 +45,25 @@ internal object OfflineFiles {
 
     @Volatile
     private var index: ConcurrentHashMap<String, File>? = null
+
+    /** Builds the saved picture index ahead of time (call from an IO dispatcher). */
+    fun warmUp(context: Context) {
+        pictures(context)
+    }
+
+    /**
+     * Returns the saved file for [url], reading directly from memory once indexed and falling back
+     * to [Dispatchers.IO] only on the first unindexed lookup.
+     */
+    suspend fun findPicture(context: Context, url: String): File? {
+        val map = index
+        if (map != null) {
+            if (map.isEmpty()) return null
+            val name = nameOf(url) ?: return null
+            return map[name]
+        }
+        return withContext(Dispatchers.IO) { picture(context, url) }
+    }
 
     /** The saved picture the address [url] shows, if one is saved. */
     fun picture(context: Context, url: String): File? {

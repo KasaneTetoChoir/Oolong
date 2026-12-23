@@ -393,7 +393,7 @@ private fun UserProfileContentNormal(
                     state = header,
                     pagerState = pagerState,
                     contentPadding = contentPadding,
-                    key = { pages[it].id },
+                    key = { pages.getOrNull(it)?.id ?: it },
                     wash = pageWash(),
                     // The header and the lists follow a pull; the colour behind them stays
                     frame = { content ->
@@ -416,7 +416,8 @@ private fun UserProfileContentNormal(
                         )
                     },
                 ) { page ->
-                    pages[page].content(pages[page].tab, false)
+                    val target = pages.getOrNull(page) ?: return@SharedHeaderPager
+                    target.content(target.tab, false)
                 }
             }
         }
@@ -494,10 +495,11 @@ private fun UserProfileContentExpanded(
                         ) {
                             LazyLoadHorizontalPager(
                                 state = pagerState,
-                                key = { pages[it].id },
+                                key = { pages.getOrNull(it)?.id ?: it },
                                 modifier = Modifier.weight(1f)
                             ) {
-                                pages[it].content(pages[it].tab, true)
+                                val target = pages.getOrNull(it) ?: return@LazyLoadHorizontalPager
+                                target.content(target.tab, true)
                             }
                         }
                     }

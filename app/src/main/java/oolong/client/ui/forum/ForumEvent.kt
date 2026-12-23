@@ -8,6 +8,9 @@ import oolong.client.model.ThreadSummary
 sealed interface ForumEvent {
     data object Back : ForumEvent
     data object Search : ForumEvent
+
+    /** Starts a thread in the forum, or says why it can't be. */
+    data object NewThread : ForumEvent
     data object OpenDetail : ForumEvent
     data object OpenRule : ForumEvent
     data object Share : ForumEvent

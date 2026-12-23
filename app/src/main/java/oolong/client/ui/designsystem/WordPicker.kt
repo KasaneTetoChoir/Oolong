@@ -40,7 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.isUnspecified
-import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
@@ -86,6 +85,8 @@ data class WordPiece(
     /** Whether it stays on the line of the piece before it, as punctuation does. */
     val clings: Boolean = false,
     val look: Look = Look.Plain,
+    /** What copying it takes, where that is more than it shows, as a link's address. */
+    val copies: String = text,
 ) {
     enum class Look {
         Plain,
@@ -152,27 +153,31 @@ class WordPickerState(pieces: List<WordPiece>) {
      * order, keeping the spaces and marks that stood between two of them; parts with words left
      * out between them are set off by a space.
      */
-    val copied: String
-        get() {
-            if (!anyPicked) return pieces.joinToString("") { it.text }
-            val out = StringBuilder()
-            var i = 0
-            while (i < pieces.size) {
-                if (pieces[i].picked) {
-                    out.append(pieces[i].text)
-                    i++
-                    continue
-                }
-                // A run of pieces not picked: only what lies between two picked ones counts
-                val end = (i until pieces.size).firstOrNull { pieces[it].picked } ?: pieces.size
-                if (out.isNotEmpty() && end < pieces.size) {
-                    val gap = pieces.subList(i, end)
-                    if (gap.none { it.isWord && !it.clings }) gap.forEach { out.append(it.text) } else out.append(' ')
-                }
-                i = end
+    val copied: String get() = taken { it.copies }
+
+    /** As [copied], but as the pieces read, for searching. */
+    val read: String get() = taken { it.text }
+
+    private fun taken(part: (WordPiece) -> String): String {
+        if (!anyPicked) return pieces.joinToString("", transform = part).trimEnd(' ')
+        val out = StringBuilder()
+        var i = 0
+        while (i < pieces.size) {
+            if (pieces[i].picked) {
+                out.append(part(pieces[i]))
+                i++
+                continue
             }
-            return out.toString().replace(Spaces, " ").trim()
+            // A run of pieces not picked: only what lies between two picked ones counts
+            val end = (i until pieces.size).firstOrNull { pieces[it].picked } ?: pieces.size
+            if (out.isNotEmpty() && end < pieces.size) {
+                val gap = pieces.subList(i, end)
+                if (gap.none { it.isWord && !it.clings }) gap.forEach { out.append(part(it)) } else out.append(' ')
+            }
+            i = end
         }
+        return out.toString().replace(Spaces, " ").trim()
+    }
 
     fun toggle(index: Int) = set(index..index, !pieces[index].picked)
 
@@ -410,7 +415,7 @@ private fun Piece(piece: WordPiece, appearDelay: Long, appears: Boolean, modifie
                 scaleY = scale
                 alpha = (a / 0.3f).coerceIn(0f, 1f)
                 val blur = if (reduced) 0f else AppearBlur.toPx() * (1f - a).coerceIn(0f, 1f)
-                renderEffect = if (blur > 0.5f) BlurEffect(blur, blur) else null
+                renderEffect = blurEffect(blur)
             }
             // Every chip alike, whatever it holds: as tall, at least as wide, and as round
             .heightIn(min = ChipHeight)

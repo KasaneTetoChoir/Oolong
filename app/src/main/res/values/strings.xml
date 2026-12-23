@@ -43,17 +43,22 @@
     <string name="title_pure_read">沉浸阅读</string>
     <string name="tip_login">登录后查看</string>
     <string name="text_loading">正在加载…</string>
-    <string name="title_sort">倒序浏览</string>
+    <string name="title_sort">排序</string>
+    <string name="sort_hottest">推荐</string>
+    <string name="sort_oldest_first">正序</string>
+    <string name="sort_newest_first">倒序</string>
     <string name="title_see_lz">只看楼主</string>
     <string name="title_collect_on">取消收藏</string>
     <string name="title_reply">回复</string>
     <string name="title_account_manage">账号管理</string>
     <string name="title_block_settings">屏蔽</string>
     <string name="toast_reply_success_default">已发送</string>
+    <string name="button_view">查看</string>
     <string name="toast_reply_success">已发送，经验 +%s</string>
     <string name="title_main">首页</string>
     <string name="title_jump_page">跳页</string>
     <string name="tip_jump_page">当前 %1$d/%2$d 页</string>
+    <string name="tip_total_pages">共 %d 页</string>
     <string name="title_default">Oolong</string>
     <string name="title_my_collect">我的收藏</string>
     <string name="title_my_likes">我的点赞</string>
@@ -81,15 +86,30 @@
     <string name="title_at_me">提到我的</string>
     <string name="text_message_list_item_reply_my_thread">回复我的主题：%1$s</string>
     <string name="title_reply_me">回复我的</string>
-    <!-- The tabs of Messages -->
-    <string name="messages_tab_replies">回复</string>
-    <string name="messages_tab_mentions">提到</string>
-    <string name="messages_tab_likes">赞</string>
+    <string name="title_likes_me">赞我的</string>
     <plurals name="text_likes_me">
         <item quantity="other">等 %1$d 人赞了你 · %2$s</item>
     </plurals>
     <string name="text_liked_one">赞了你 · %1$s</string>
     <string name="text_liked_deleted">内容已被删除</string>
+    <string name="title_private_chats">私信</string>
+    <string name="title_new_fans">新粉丝</string>
+    <string name="private_chats_empty">没有私信</string>
+    <string name="private_message_hint">发私信</string>
+    <string name="private_message_send">发送</string>
+    <string name="private_message_sending">正在发送</string>
+    <string name="private_message_resend">重新发送</string>
+    <string name="private_message_send_failed">发送失败</string>
+    <string name="private_message_notice_risk">在本应用发私信，账号可能受到限制</string>
+    <string name="private_message_picture">[图片]</string>
+    <string name="private_message_voice">[语音]</string>
+    <string name="private_message_unsupported">暂不支持的消息</string>
+    <string name="private_message_picture_unreadable">无法读取这张图片</string>
+    <string name="private_message_me">我</string>
+    <string name="private_message_read">已读</string>
+    <string name="private_chat_delete">删除对话</string>
+    <string name="private_chat_delete_confirm">删除与「%1$s」的对话？</string>
+    <string name="private_chat_delete_note">对话中的消息和图片将从本机删除，且无法恢复。</string>
     <string name="title_send_to_desktop">发送到桌面</string>
     <string name="toast_send_to_desktop_success">已尝试发送快捷方式</string>
     <string name="toast_send_to_desktop_failed">无法创建快捷方式：%1$s</string>
@@ -168,6 +188,7 @@
     <string name="title_start_app_permission">要允许 %1$s 打开你的%2$s吗？</string>
     <string name="name_multi_app">应用</string>
     <string name="settings_forum_single">吧列表单列显示</string>
+    <string name="title_start_tab">启动时打开</string>
     <string name="title_hide_explore">隐藏「动态」入口</string>
     <string name="title_feed_auto_refresh">自动刷新「动态」</string>
     <string name="summary_feed_auto_refresh">打开应用时加载新的推荐与关注</string>
@@ -183,6 +204,7 @@
     <string name="video_save_failed">无法保存视频</string>
     <string name="video_save_no_permission">无法保存视频，需要「存储」权限</string>
     <string name="menu_copy">复制</string>
+    <string name="menu_save_all_pictures">保存全部图片</string>
     <string name="button_load_new">加载最新</string>
     <string name="menu_top">置顶</string>
     <string name="menu_top_del">取消置顶</string>
@@ -195,7 +217,7 @@
     <string name="title_top_forum">置顶</string>
     <string name="title_settings_read_habit">浏览</string>
     <string name="settings_collect_thread_see_lz">打开时只看楼主</string>
-    <string name="settings_collect_thread_desc_sort">打开时倒序浏览</string>
+    <string name="settings_thread_desc_sort">打开时倒序浏览</string>
     <plurals name="toast_feed_refresh">
         <item quantity="other">更新了 %1$d 条动态</item>
     </plurals>
@@ -212,6 +234,10 @@
     <string name="menu_save_audio">保存语音</string>
     <string name="title_hot_message_list">话题榜</string>
     <string name="toast_photo_saved">已保存到 %1$s</string>
+    <plurals name="toast_saving_pictures">
+        <item quantity="other">正在保存 %1$d 张图片</item>
+    </plurals>
+    <string name="toast_some_pictures_saved">已保存 %1$d 张，%2$d 张未能保存</string>
     <string name="title_settings_default_sort_type">默认排序</string>
     <string name="toast_load_failed">无法加载</string>
     <string name="button_undo">撤销</string>
@@ -231,9 +257,14 @@
     <string name="tip_permission_storage_download">用于下载文件</string>
     <string name="title_show_both_username_and_nickname">同时显示用户名和昵称</string>
     <string name="title_sub_post_sort">楼中楼排序</string>
+    <string name="title_thread_sort">楼层排序</string>
     <string name="sub_post_sort_hot">热门</string>
     <string name="sub_post_sort_earliest">最早</string>
     <string name="title_hide_ip_location">隐藏 IP 属地</string>
+    <string name="title_mark_read_threads">标记看过的帖子</string>
+    <plurals name="new_replies">
+        <item quantity="other">新增 %s 条</item>
+    </plurals>
     <string name="title_dialog_clip_board_tieba_url">打开剪贴板中的链接？</string>
     <string name="subtitle_quick_preview_thread">来自%1$s吧，共 %2$s 条回复</string>
     <string name="subtitle_link">网页链接</string>
@@ -241,8 +272,6 @@
     <string name="toast_save_pic_failed">无法保存图片</string>
     <string name="toast_share_pic_failed">无法分享图片</string>
     <string name="toast_share_unavailable">无法分享</string>
-    <string name="toast_newest_first">最新在前</string>
-    <string name="toast_oldest_first">最早在前</string>
     <string name="toast_all_posts">查看全部</string>
     <string name="title_translucent_theme_blur">模糊</string>
     <string name="title_select_color">强调色</string>
@@ -504,6 +533,9 @@
     <plurals name="button_signed_in">
         <item quantity="other">已签 %d 天</item>
     </plurals>
+    <plurals name="button_signed_in_days">
+        <item quantity="other">%d 天</item>
+    </plurals>
     <string name="btn_search_in_forum">吧内搜索</string>
     <string name="btn_more">更多选项</string>
     <string name="btn_preview">预览</string>
@@ -517,6 +549,8 @@
     <string name="insert_emotions">插入表情</string>
     <string name="send_reply">发送回复</string>
     <string name="insert_photo">插入图片</string>
+    <string name="insert_mention">提到某人</string>
+    <string name="mention_role_floor">%d 楼</string>
     <string name="emoticon">表情 %s</string>
     <string name="title_dialog_oksign_battery_optimization">忽略电池优化</string>
     <string name="message_dialog_oksign_battery_optimization">Android 12 及以上版本限制后台启动服务。忽略本应用的电池优化后，一键签到才能按时启动。</string>
@@ -566,6 +600,8 @@
     <plurals name="open_all_sub_posts">
         <item quantity="other">查看全部 %d 条回复</item>
     </plurals>
+    <string name="message_thread_last_read">上次看到第 %d 楼</string>
+    <string name="button_resume_reading">继续看</string>
     <string name="message_store_thread_update">帖子已更新到第 %d 楼</string>
     <string name="menu_block">屏蔽</string>
     <string name="menu_block_user_item">用户「%1$s」</string>
@@ -624,6 +660,10 @@
     <string name="rule_conditions">条件的内容</string>
     <string name="rule_and">" 且 "</string>
     <string name="rule_or">" 或 "</string>
+    <string name="rule_value_or">或</string>
+    <string name="rule_word_and">和</string>
+    <string name="rule_add_alternative">或</string>
+    <string name="rule_add_alternative_description">添加另一个值，满足任一即可</string>
     <string name="rule_not">不满足</string>
     <string name="rule_field_title_or_body">标题或正文</string>
     <string name="rule_field_title">标题</string>
@@ -657,7 +697,7 @@
     <string name="rule_op_only">只有</string>
     <string name="rule_op_not_only">不只有</string>
     <string name="rule_hint_ip">地区</string>
-    <string name="rule_hint_name">名字中的词，多个用空格分开</string>
+    <string name="rule_hint_name">名字中同时有的词用空格分开</string>
     <string name="rule_length_unit">字</string>
     <string name="rule_level_down">低一级</string>
     <string name="rule_level_up">高一级</string>
@@ -700,7 +740,7 @@
     <string name="title_new_rule">新建规则</string>
     <string name="title_edit_rule">编辑规则</string>
     <string name="rule_field_rule">规则</string>
-    <string name="rule_hint_keyword">关键词，多个用空格分开</string>
+    <string name="rule_hint_keyword">同时出现的词用空格分开</string>
     <string name="rule_hint_regex">正则表达式</string>
     <string name="rule_hint_user">用户名或昵称</string>
     <string name="rule_hint_forum">吧名，不含“吧”字</string>
@@ -776,6 +816,42 @@
     <string name="reply_notice_dismiss">不再提示</string>
     <string name="reply_official_client">官方客户端</string>
     <string name="reply_copied_for_official">内容已复制，可在官方客户端粘贴</string>
+    <string name="title_new_thread">发帖</string>
+    <string name="new_thread_send">发布</string>
+    <string name="new_thread_sending">发布中</string>
+    <string name="new_thread_title_hint">标题</string>
+    <string name="new_thread_no_tab">不选分区</string>
+    <string name="new_thread_save_draft_title">保存为草稿？</string>
+    <string name="button_save_draft">保存草稿</string>
+    <string name="button_dont_save">不保存</string>
+    <string name="toast_draft_saved">已保存到草稿箱</string>
+    <string name="title_drafts">草稿箱</string>
+    <string name="drafts_empty">暂无草稿</string>
+    <string name="drafts_delete_title">删除这条草稿？</string>
+    <string name="drafts_new_thread">发帖</string>
+    <string name="drafts_reply_to">回复 %1$s</string>
+    <string name="drafts_reply_to_floor">回复第 %1$d 楼</string>
+    <string name="drafts_reply_to_thread">回复帖子</string>
+    <string name="new_thread_content_hint">正文</string>
+    <string name="new_thread_tab">分区</string>
+    <string name="new_thread_notice_risk">在本应用发帖，账号可能受到限制</string>
+    <string name="new_thread_refused">本吧暂不能发帖</string>
+    <string name="new_thread_unknown">未能确认是否已发出，可查看本吧最新帖子后再重发</string>
+    <string name="new_thread_retry">重发</string>
+    <string name="new_thread_place_at_cursor">放到光标处</string>
+    <string name="new_thread_move_to_end">移到末尾</string>
+    <string name="new_thread_visibility">可见范围</string>
+    <string name="new_thread_visibility_all">全场景可见</string>
+    <string name="new_thread_visibility_all_detail">吧内、个人主页均可见</string>
+    <string name="new_thread_visibility_hidden">个人主页不可见</string>
+    <string name="new_thread_visibility_hidden_detail">个人主页中该贴对其他用户不展示</string>
+    <string name="new_thread_visibility_hidden_short">主页不可见</string>
+    <string name="new_thread_statement">内容声明</string>
+    <string name="new_thread_statement_none">不声明</string>
+    <string name="new_thread_statement_ai">贴子含AI内容</string>
+    <string name="new_thread_statement_original">贴子原创声明</string>
+    <string name="new_thread_statement_ai_short">含AI内容</string>
+    <string name="new_thread_statement_original_short">原创</string>
     <string name="reply_verify">去验证</string>
     <string name="title_captcha">安全验证</string>
     <string name="reply_error_verification">完成验证后才能发送，内容已保留</string>
@@ -823,7 +899,9 @@
     <string name="button_select_all">全选</string>
     <string name="button_deselect_all">取消全选</string>
     <string name="title_copy">复制</string>
-    <string name="link_view_image">查看图片</string>
+    <plurals name="reply_pictures">
+        <item quantity="other">%1$d 张图片</item>
+    </plurals>
     <string name="desc_photo">图片</string>
     <plurals name="btn_open_photos">
         <item quantity="other">查看图片（%d）</item>
@@ -846,6 +924,23 @@
     <string name="title_profile_threads_tab">帖子 %s</string>
     <string name="title_profile_posts_tab">回复 %s</string>
     <string name="title_profile_concern_forums_tab">关注吧 %s</string>
+    <string name="label_open_forum_member">查看本吧等级</string>
+    <string name="forum_member_in">在%1$s吧</string>
+    <string name="forum_member_score">经验 %1$d / %2$d</string>
+    <plurals name="forum_member_days">
+        <item quantity="other">%d 天</item>
+    </plurals>
+    <string name="forum_member_followed">已关注</string>
+    <string name="forum_member_not_followed">未关注</string>
+    <string name="forum_member_this_forum">本吧</string>
+    <string name="forum_member_signed">连续签到</string>
+    <string name="forum_member_no_threads">没有在本吧发过帖子</string>
+    <plurals name="forum_member_thread_replies">
+        <item quantity="other">%s 回复</item>
+    </plurals>
+    <plurals name="forum_member_thread_likes">
+        <item quantity="other">%s 赞</item>
+    </plurals>
     <string name="title_user_hide_post">该用户已隐藏动态</string>
     <string name="menu_add_user_to_black_list">添加到黑名单</string>
     <string name="menu_add_user_to_white_list">添加到白名单</string>
@@ -903,6 +998,7 @@
     <string name="title_glass_clarity">通透度</string>
     <string name="title_settings_predictive_back">预测性返回</string>
     <string name="title_settings_main_tab_swipe">左右滑动切换页面</string>
+    <string name="title_settings_nav_bar_folds">滚动时缩小底栏</string>
     <string name="summary_settings_predictive_back">拖动返回手势时预览上一页</string>
     <string name="title_settings_reduce_motion">减弱动态效果</string>
     <string name="title_appearance">外观</string>

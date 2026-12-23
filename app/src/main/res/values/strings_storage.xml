@@ -9,6 +9,8 @@
     <string name="storage_temporary">临时文件</string>
     <string name="storage_clear_cache_confirm">清除全部缓存？</string>
     <string name="storage_clear_cache_note">清除后将在需要时重新加载。</string>
+    <string name="storage_clear_message_pictures_confirm">清除私信图片？</string>
+    <string name="storage_clear_message_pictures_note">私信文字会保留。图片在再次查看时重新下载，链接已失效的将无法显示。</string>
     <string name="storage_group_extensions">智能扩展</string>
     <string name="storage_extensions_note">按需下载，在本机运行</string>
     <string name="storage_runtime">基础组件</string>
@@ -28,6 +30,10 @@
     <string name="storage_delete">删除</string>
     <string name="storage_group_saved">保存的内容</string>
     <string name="storage_group_other">其他</string>
+    <string name="storage_clear_chats">清除聊天记录</string>
+    <string name="storage_clear_chats_confirm">清除聊天记录？</string>
+    <string name="storage_clear_chats_note">服务器上仍保留的消息会在下次打开私信时重新同步，其余无法恢复。</string>
+    <string name="storage_clear_pictures">清除图片</string>
     <string name="storage_app">应用程序</string>
     <string name="storage_records">账号、设置与记录</string>
     <string name="storage_clear_all">清除全部数据</string>

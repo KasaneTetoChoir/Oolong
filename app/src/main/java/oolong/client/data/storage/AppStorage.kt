@@ -13,7 +13,7 @@ import kotlinx.coroutines.withContext
 import oolong.client.data.offline.OfflineFiles
 import oolong.client.data.update.UpdateRepository
 import oolong.client.media.ImageCacheUtil
-import oolong.client.ui.videoview.VideoCache
+import oolong.client.media.VideoCache
 import java.io.File
 
 /**
@@ -35,11 +35,15 @@ class StorageUse(
     val extensions: Long,
     /** Threads saved to read offline: part of [data], not of the cache. */
     val offline: Long = 0,
+    /** Private messages' text, roughly: part of [data]. */
+    val messages: Long = 0,
+    /** Private messages' pictures: part of [data]. */
+    val messagePictures: Long = 0,
 ) {
     val total: Long get() = app + data
 
-    /** What the user chose to keep: saved threads. */
-    val saved: Long get() = offline
+    /** What the user chose to keep: saved threads and private messages, pictures included. */
+    val saved: Long get() = offline + messages + messagePictures
 
     /** What clearing the cache removes. */
     val cache: Long get() = images + videos + web + temporary
@@ -55,7 +59,7 @@ object AppStorage {
     private const val EditedDir = "edited"
 
     /** What [extensions] bytes of downloaded models stand beside: everything measured once. */
-    suspend fun measure(context: Context, extensions: Long): StorageUse = withContext(Dispatchers.IO) {
+    suspend fun measure(context: Context, extensions: Long, messages: Long = 0, messagePictures: Long = 0): StorageUse = withContext(Dispatchers.IO) {
         val (app, data, cache) = systemCounts(context) ?: ownCounts(context)
         // What the system compiled of the app it counts as cache, but nothing here clears it: it
         // is counted with the app instead, the total as the system's
@@ -69,6 +73,8 @@ object AppStorage {
             temporary = temporaryFiles(context).sumOf(::sizeOf),
             extensions = extensions,
             offline = sizeOf(OfflineFiles.root(context)),
+            messages = messages,
+            messagePictures = messagePictures,
         )
     }
 
@@ -156,8 +162,11 @@ object AppStorage {
      * than a day ago, which a reply still being written does not hold on to.
      */
     fun sweep(context: Context) {
+        val cutoff = System.currentTimeMillis() - EditedMillis
         File(context.cacheDir, UpdateRepository.UpdateDir).deleteRecursively()
-        deleteOlder(File(context.cacheDir, EditedDir), System.currentTimeMillis() - EditedMillis)
+        deleteOlder(File(context.cacheDir, EditedDir), cutoff)
+        deleteOlder(File(context.cacheDir, ".shareTemp"), cutoff)
+        deleteOlder(File(context.cacheDir, "picker"), cutoff)
     }
 
     suspend fun clearCache(context: Context) {

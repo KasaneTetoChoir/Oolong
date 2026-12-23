@@ -2,16 +2,18 @@ package oolong.client.ui.thread
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.appendInlineContent
-import androidx.compose.material.ButtonDefaults
+import androidx.compose.material.LocalContentColor
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -25,7 +27,6 @@ import oolong.client.model.BawuType
 import oolong.client.model.User
 import oolong.client.ui.components.buildChipInlineContent
 import oolong.client.ui.components.inlineContentSafe
-import oolong.client.ui.designsystem.Button
 import oolong.client.ui.designsystem.Refocus
 import oolong.client.ui.designsystem.ToggleIcon
 import oolong.client.ui.designsystem.theme.ExtendedTheme
@@ -34,6 +35,8 @@ import oolong.client.util.StringUtil.getShortNumString
 import oolong.client.util.Util.getIconColorByLevel
 import oolong.core.designsystem.theme.Corners
 import oolong.core.designsystem.theme.Motion
+import oolong.core.designsystem.theme.PressFeedback
+import oolong.core.designsystem.theme.pressScale
 
 @Composable
 fun PostAgreeBtn(
@@ -42,45 +45,54 @@ fun PostAgreeBtn(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val animatedColor by animateColorAsState(
-        targetValue = if (hasAgreed) ExtendedTheme.colors.accent else ExtendedTheme.colors.textSecondary,
-        animationSpec = Motion.snap(),
-        label = "postAgreeBtnColor"
-    )
-    Button(
-        onClick = onClick,
-        shape = Corners.xs,
-        minHeight = 0.dp,
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-        colors = ButtonDefaults.buttonColors(
-            backgroundColor = ExtendedTheme.colors.background,
-            contentColor = animatedColor
-        ),
-        modifier = modifier
-    ) {
+    val targetColor = if (hasAgreed) ExtendedTheme.colors.accent else ExtendedTheme.colors.textSecondary
+    val latch = remember {
+        object {
+            val initial = hasAgreed
+            var animated = false
+        }
+    }
+    if (hasAgreed != latch.initial) latch.animated = true
+    val color = if (latch.animated) {
+        animateColorAsState(targetValue = targetColor, animationSpec = Motion.snap(), label = "postAgreeBtnColor").value
+    } else {
+        targetColor
+    }
+    val interaction = remember { MutableInteractionSource() }
+    CompositionLocalProvider(LocalContentColor provides color) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
+            modifier = modifier
+                .pressScale(interaction)
+                .background(ExtendedTheme.colors.background, Corners.xs)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = PressFeedback.overlay(Corners.xs),
+                    onClick = onClick,
+                )
+                .padding(horizontal = 8.dp, vertical = 4.dp),
         ) {
+            // The count before the heart, so hearts down a page line up; none shows the heart alone
+            Refocus(targetState = agreeNum, contentAlignment = Alignment.CenterEnd) { num ->
+                if (num > 0) {
+                    Text(
+                        text = num.getShortNumString(),
+                        color = color,
+                        style = MaterialTheme.typography.caption,
+                        textAlign = TextAlign.Center,
+                        // The gap comes and goes with the count
+                        modifier = Modifier.padding(end = 4.dp),
+                    )
+                }
+            }
             ToggleIcon(
                 checked = hasAgreed,
                 on = Symbols.FavoriteFill,
                 off = Symbols.Favorite,
                 contentDescription = stringResource(id = R.string.title_agree),
-                tint = animatedColor,
+                tint = color,
                 modifier = Modifier.size(16.dp)
             )
-            Refocus(targetState = agreeNum) { num ->
-                if (num > 0) {
-                    Text(
-                        text = num.getShortNumString(),
-                        color = animatedColor,
-                        style = MaterialTheme.typography.caption,
-                        textAlign = TextAlign.Center,
-                        // The gap comes and goes with the count
-                        modifier = Modifier.padding(start = 4.dp),
-                    )
-                }
-            }
         }
     }
 }
@@ -92,36 +104,60 @@ fun UserNameText(
     modifier: Modifier = Modifier,
     isLz: Boolean = false,
     bawuType: String? = null,
+    /** Opens how the user stands in the forum, from their level; null where it can't be tapped. */
+    onOpenLevel: (() -> Unit)? = null,
 ) {
-    val text = buildAnnotatedString {
-        append(userName)
-        append(" ")
-        if (userLevel > 0) appendInlineContent("Level", alternateText = "$userLevel")
-        if (!bawuType.isNullOrBlank()) {
+    val hasBawu = !bawuType.isNullOrBlank()
+    val hasLevel = userLevel > 0
+    val text = androidx.compose.runtime.remember(userName, userLevel, bawuType, isLz) {
+        buildAnnotatedString {
+            append(userName)
             append(" ")
-            appendInlineContent("Bawu", alternateText = bawuType)
+            if (hasLevel) appendInlineContent("Level", alternateText = "$userLevel")
+            if (hasBawu) {
+                append(" ")
+                appendInlineContent("Bawu", alternateText = bawuType)
+            }
+            if (isLz) {
+                append(" ")
+                appendInlineContent("Lz")
+            }
         }
-        if (isLz) {
-            append(" ")
-            appendInlineContent("Lz")
+    }
+    val hasAnyInline = hasLevel || hasBawu || isLz
+    val levelChip = if (hasLevel) {
+        val levelColor = Color(getIconColorByLevel("$userLevel"))
+        buildChipInlineContent(
+            "18",
+            color = levelColor,
+            backgroundColor = levelColor.copy(alpha = 0.25f),
+            onClickLabel = stringResource(id = R.string.label_open_forum_member),
+            onClick = onOpenLevel,
+        )
+    } else null
+    val bawuChip = if (hasBawu) {
+        buildChipInlineContent(
+            bawuType,
+            color = ExtendedTheme.colors.emphasis,
+            backgroundColor = ExtendedTheme.colors.emphasis.copy(alpha = 0.1f),
+        )
+    } else null
+    val lzChip = if (isLz) buildChipInlineContent(stringResource(id = R.string.tip_lz)) else null
+    val inlineContent = androidx.compose.runtime.remember(levelChip, bawuChip, lzChip) {
+        if (!hasAnyInline) {
+            emptyMap()
+        } else {
+            buildMap(3) {
+                levelChip?.let { put("Level", it) }
+                bawuChip?.let { put("Bawu", it) }
+                lzChip?.let { put("Lz", it) }
+            }
         }
     }
     Text(
         text = text,
-        inlineContent = mapOf(
-            "Level" to buildChipInlineContent(
-                "18",
-                color = Color(getIconColorByLevel("$userLevel")),
-                backgroundColor = Color(getIconColorByLevel("$userLevel")).copy(alpha = 0.25f)
-            ),
-            "Bawu" to buildChipInlineContent(
-                bawuType ?: "",
-                color = ExtendedTheme.colors.emphasis,
-                backgroundColor = ExtendedTheme.colors.emphasis.copy(alpha = 0.1f)
-            ),
-            "Lz" to buildChipInlineContent(stringResource(id = R.string.tip_lz)),
-        ),
-        modifier = modifier.inlineContentSafe()
+        inlineContent = inlineContent,
+        modifier = if (hasAnyInline) modifier.inlineContentSafe() else modifier,
     )
 }
 

@@ -1,5 +1,6 @@
 package oolong.client.ui.photoview
 
+import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -8,10 +9,10 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -19,8 +20,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import coil3.memory.MemoryCache
+import kotlinx.coroutines.flow.first
 import oolong.client.R
 import oolong.client.media.ImageUtil
 import oolong.client.model.PhotoViewData
@@ -47,6 +48,8 @@ internal data class PhotoOpening(
     val id: Long,
     /** Where the pictures' floors are told and gone to ([LocalPhotoFloors]); null where they aren't. */
     val floors: PhotoFloors?,
+    /** How much of the picture is above what shows of it at first, for a tall one looked at before; 0 from its top. */
+    val share: Float = 0f,
 )
 
 /** Tells the floor a picture's post is on and goes to it: in the thread under the viewer, or by opening the thread. */
@@ -88,10 +91,18 @@ class PhotoViewer internal constructor() {
     internal var opening by mutableStateOf<PhotoOpening?>(null)
         private set
 
-    /** The thumbnails on screen, by picture id. */
-    internal val thumbnails = mutableStateMapOf<String, PhotoThumbnail>()
+    /** Live thumbnail bounds providers by picture id, queried lazily only when closing the viewer. */
+    private val thumbnailProviders = HashMap<String, () -> PhotoThumbnail?>()
 
     private var opened = 0L
+
+    /** Whether the picture opened has arrived and covers the window. */
+    internal var settled by mutableStateOf(false)
+
+    /** Waits for the picture opened to cover the window, or to be closed before it does. */
+    suspend fun awaitSettled() {
+        snapshotFlow { settled || opening == null }.first { it }
+    }
 
     /**
      * Shows [data], growing out of [from] when given.
@@ -99,6 +110,7 @@ class PhotoViewer internal constructor() {
      * @param thumbnail what the thumbnail showed, kept on screen until the original arrives
      * @param aspect the picture's height over its width, or 0 when not known
      * @param floors where the pictures' floors are told and gone to ([LocalPhotoFloors])
+     * @param share how much of a tall picture is above what [from] shows of it
      */
     fun open(
         data: PhotoViewData,
@@ -106,14 +118,18 @@ class PhotoViewer internal constructor() {
         thumbnail: MemoryCache.Key? = null,
         aspect: Float = 0f,
         floors: PhotoFloors? = null,
+        share: Float = 0f,
     ) {
-        opening = PhotoOpening(data, from, thumbnail, aspect, ++opened, floors)
+        settled = false
+        opening = PhotoOpening(data, from, thumbnail, aspect, ++opened, floors, share)
     }
 
-    /** Notes where picture [picId]'s thumbnail is; [bounds] null when it leaves the screen. */
-    fun place(picId: String, bounds: Rect?, visible: Boolean = true) {
-        if (bounds == null) thumbnails.remove(picId) else thumbnails[picId] = PhotoThumbnail(bounds, visible)
+    /** Registers a lazy bounds [provider] for picture [picId]'s thumbnail; null removes it. */
+    internal fun place(picId: String, provider: (() -> PhotoThumbnail?)?) {
+        if (provider == null) thumbnailProviders.remove(picId) else thumbnailProviders[picId] = provider
     }
+
+    internal fun thumbnail(picId: String): PhotoThumbnail? = thumbnailProviders[picId]?.invoke()
 
     internal fun closed() {
         opening = null
@@ -131,17 +147,20 @@ fun PhotoViewerHost(content: @Composable () -> Unit) {
     var origin by remember { mutableStateOf(Offset.Zero) }
     CompositionLocalProvider(LocalPhotoViewer provides viewer, LocalVideoViewer provides videoViewer) {
         Box(modifier = Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInWindow() }) {
-            ContextMenuHost {
+            ContextMenuHost(
+                over = {
+                    viewer.opening?.let { opening ->
+                        key(opening.id) {
+                            PhotoViewerOverlay(viewer = viewer, opening = opening, origin = origin)
+                        }
+                    }
+                },
+            ) {
                 content()
-                // Under the menus, for the speed menu to open over the video and the more menu over the picture
+                // Under the menus, as the pictures are, for the speed menu to open over the video
                 videoViewer.opening?.let { opening ->
                     key(opening.id) {
                         VideoViewerOverlay(viewer = videoViewer, opening = opening, origin = origin)
-                    }
-                }
-                viewer.opening?.let { opening ->
-                    key(opening.id) {
-                        PhotoViewerOverlay(viewer = viewer, opening = opening, origin = origin)
                     }
                 }
             }
@@ -150,17 +169,8 @@ fun PhotoViewerHost(content: @Composable () -> Unit) {
 }
 
 /** What a long press on the picture at [url], its original, offers: saving, sharing or copying its link. */
-@Composable
-fun photoMenuItems(url: String): List<ContextMenuItem> {
-    val context = LocalContext.current
-    val download = stringResource(id = R.string.desc_download_pic)
-    val shareLabel = stringResource(id = R.string.title_share_pic)
-    val copyLink = stringResource(id = R.string.title_copy_link)
-    return remember(url, download, shareLabel, copyLink) {
-        listOf(
-            ContextMenuItem(Symbols.Download, download) { ImageUtil.download(context, url) },
-            ContextMenuItem(Symbols.Share, shareLabel) { share(context, url) },
-            ContextMenuItem(Symbols.Link, copyLink) { TiebaUtil.copyText(context, url) },
-        )
-    }
-}
+fun photoMenuItems(context: Context, url: String): List<ContextMenuItem> = listOf(
+    ContextMenuItem(Symbols.Download, context.getString(R.string.desc_download_pic)) { ImageUtil.download(context, url) },
+    ContextMenuItem(Symbols.Share, context.getString(R.string.title_share_pic)) { share(context, url) },
+    ContextMenuItem(Symbols.Link, context.getString(R.string.title_copy_link)) { TiebaUtil.copyText(context, url) },
+)

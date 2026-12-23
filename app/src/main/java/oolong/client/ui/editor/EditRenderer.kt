@@ -284,13 +284,30 @@ class EditRenderer(val picture: Bitmap) {
         canvas.withMatrix(orient) {
             drawBase()
             // Masks, then marks, each on a layer of their own, so rubbing out one leaves the other
-            // and shows the picture under it
+            // and shows the picture under it. Skip empty layers and skip saveLayer when no stroke
+            // in the layer erases, avoiding two full-size offscreen GPU layers on every frame.
             for (layer in Edit.Layer.entries) {
-                val save = saveLayer(0f, 0f, size.width, size.height, null)
+                var hasStroke = false
+                var hasErase = false
+                for (stroke in all) {
+                    if (stroke.layer == layer) {
+                        hasStroke = true
+                        if (stroke is Edit.Erase) {
+                            hasErase = true
+                            break
+                        }
+                    }
+                }
+                if (!hasStroke) continue
                 // Numbered dots count up in the order they were put
                 number = 0
-                for (stroke in all) if (stroke.layer == layer) drawStroke(this, stroke)
-                restoreToCount(save)
+                if (hasErase) {
+                    val save = saveLayer(0f, 0f, size.width, size.height, null)
+                    for (stroke in all) if (stroke.layer == layer) drawStroke(this, stroke)
+                    restoreToCount(save)
+                } else {
+                    for (stroke in all) if (stroke.layer == layer) drawStroke(this, stroke)
+                }
             }
         }
         for (caption in captions) if (caption.id != hidden) drawCaption(canvas, caption, orient.map(caption.center))

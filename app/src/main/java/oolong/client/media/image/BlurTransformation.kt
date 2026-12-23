@@ -9,7 +9,6 @@ import coil3.size.Size
 import coil3.transform.Transformation
 import oolong.client.media.image.blur.FastBlur
 import oolong.client.media.image.blur.RSBlur
-import oolong.client.media.image.blur.SupportRSBlur
 
 /** Blurs the image by [radius], first scaling it down by [sampling]. */
 class BlurTransformation(
@@ -29,8 +28,6 @@ class BlurTransformation(
             drawBitmap(input, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
         }
         return try {
-            SupportRSBlur.blur(context, scaled, radius)
-        } catch (e: NoClassDefFoundError) {
             RSBlur.blur(context, scaled, radius)
         } catch (e: RuntimeException) {
             FastBlur.blur(scaled, radius, true)

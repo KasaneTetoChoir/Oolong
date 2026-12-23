@@ -24,7 +24,7 @@ internal object MeasureFailures {
 
     private val failures = ArrayDeque<Failure>()
 
-    fun record(error: Throwable) = synchronized(this) {
+    fun record(error: Throwable): Unit = synchronized(this) {
         // Lookahead and the measure after it, or lists inside lists, pass one exception on
         if (failures.any { it.error === error }) return
         failures.addLast(Failure(SystemClock.uptimeMillis(), error))

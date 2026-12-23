@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import oolong.client.R
+import oolong.client.data.thread.isAddressLike
 import oolong.client.model.PostContent
 import oolong.client.model.TextSpan
 import oolong.client.navigation.LocalNavigator
@@ -99,12 +100,22 @@ fun copyPieces(content: List<PostContent>): List<WordPiece> = buildList {
             when (span) {
                 is TextSpan.Plain -> addAll(splitWords(span.text, punctuation = true))
                 is TextSpan.Emoticon -> add(WordPiece(span.text, isWord = true, look = WordPiece.Look.Emoticon))
-                is TextSpan.Link, is TextSpan.Mention, is TextSpan.VideoLink, is TextSpan.Topic ->
+                is TextSpan.Link -> add(WordPiece(span.text, isWord = true, look = WordPiece.Look.Link, copies = span.copied))
+                is TextSpan.Mention, is TextSpan.VideoLink, is TextSpan.Topic ->
                     add(WordPiece(span.text, isWord = true, look = WordPiece.Look.Link))
             }
         }
     }
 }
+
+/** A link as copied: its address whole, after its name when it has one rather than showing the address. */
+private val TextSpan.Link.copied: String
+    get() = when {
+        !url.startsWith("http://") && !url.startsWith("https://") -> text
+        actualHost == null && isAddressLike(text) -> url
+        // Set off by spaces, so what follows doesn't read as part of the address
+        else -> "$text $url "
+    }
 
 /**
  * Copying [content] or part of it: nothing is picked at first, which copies it all; picked words
@@ -185,7 +196,7 @@ private fun CopySheet(content: List<PostContent>, onDismiss: () -> Unit) {
                 ) {
                     SecondaryButton(
                         onClick = {
-                            val keyword = picker.copied.replace(Whitespace, " ")
+                            val keyword = picker.read.replace(Whitespace, " ")
                             close { navigator.navigate(SearchKey(keyword)) }
                         },
                         enabled = picked,

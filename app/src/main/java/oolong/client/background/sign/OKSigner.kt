@@ -105,16 +105,19 @@ class SingleAccountSigner(
                 val useMSign = Settings.of(context)[SettingKeys.OksignUseOfficialOksign]
                 val mSignLevel = getForumListBean.level.toIntOrNull() ?: 0
                 val mSignMax = getForumListBean.msignStepNum.toIntOrNull() ?: 0
+                var mSignEligible = 0
                 signData.addAll(
                     likeForums
                         .filter { it.isSign != "1" }
                         .map {
+                            val canUseMSign = (it.levelId?.toIntOrNull() ?: 0) >= mSignLevel && mSignEligible < mSignMax
+                            if (canUseMSign) mSignEligible++
                             SignDataBean(
                                 it.forumName,
                                 it.forumId,
                                 userName,
                                 tbs,
-                                (it.levelId?.toIntOrNull() ?: 0) >= mSignLevel && signData.size < mSignMax
+                                canUseMSign
                             )
                         }
                 )
@@ -206,7 +209,6 @@ class SingleAccountSigner(
                     e.getErrorCode(),
                     e.getErrorMessage(context)
                 )
-                delay(getSignDelay())
             }
             .onCompletion {
                 withContext(Dispatchers.Main) {

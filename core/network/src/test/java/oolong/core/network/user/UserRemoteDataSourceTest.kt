@@ -82,6 +82,30 @@ class UserRemoteDataSourceTest {
     }
 
     @Test
+    fun `asks for the threads of one forum`() = runTest {
+        enqueue(UserPostResponse(data_ = UserPostResponseData()).encode())
+
+        dataSource.posts(uid = 777, page = 1, threads = true, forumId = 52)
+
+        val sent = UserPostRequest.ADAPTER.decode(sentData("/c/u/feed/userpost?cmd=303002&format=protobuf")).data_!!
+        assertEquals(52L, sent.forum_id)
+        assertEquals(1, sent.is_thread)
+    }
+
+    @Test
+    fun `asks how a user stands in a forum`() = runTest {
+        server.enqueue("""{"error_code":0,"data":{"user_forum_info":{"is_follow":1,"follow_days":904,"sign_days":2,"thread_num":39,"level_id":13,"level_name":"头衔","cur_score":11025,"levelup_score":18000}}}""")
+
+        val member = dataSource.forumMember(portrait = "tb.1.a?t=1", forumId = 52).data?.member
+
+        val form = server.takeRequest().form()
+        assertSigned(form, withSig = false)
+        assertEquals("52", form.value("forum_id"))
+        assertEquals("tb.1.a", form.value("friend_portrait"))
+        assertEquals(ForumMemberResponse.Member(1, 904, 2, 39, 13, "头衔", 11025, 18000), member)
+    }
+
+    @Test
     fun `lists another user's forums as a guest`() = runTest {
         server.enqueue("""{"error_code":"0","has_more":"1","forum_list":{"non-gconforum":[{"id":"52","name":"吧名","level_id":"7","avatar":"a"}]}}""")
 

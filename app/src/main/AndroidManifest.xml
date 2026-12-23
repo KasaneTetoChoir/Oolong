@@ -74,10 +74,9 @@
         tools:ignore="UnusedAttribute">
         <service
             android:name=".background.sign.OKSignService"
-            android:exported="true"
+            android:exported="false"
             android:enabled="true"
-            android:foregroundServiceType="specialUse"
-            android:permission="android.permission.BIND_JOB_SERVICE">
+            android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="oksign" />
@@ -580,6 +579,17 @@
                 android:name="autoStoreLocales"
                 android:value="true" />
         </service>
+        <!-- WorkManager is only needed when saving threads offline, so initialize it lazily via App -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
         <!-- Saving threads to read offline runs in front, with its progress shown -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"

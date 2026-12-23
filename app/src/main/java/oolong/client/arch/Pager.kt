@@ -179,7 +179,10 @@ class Pager<K : Any, T>(
 
     /** Changes the loaded items in place, e.g. to mark one as liked or to remove a deleted one. */
     fun update(transform: (ImmutableList<T>) -> List<T>) {
-        _state.update { it.copy(items = transform(it.items).toImmutableList()) }
+        _state.update {
+            val updated = transform(it.items)
+            if (updated === it.items) it else it.copy(items = updated.toImmutableList())
+        }
     }
 
     private fun PagerState<T>.newItems(page: List<T>): List<T> {

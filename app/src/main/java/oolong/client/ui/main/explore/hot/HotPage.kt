@@ -31,19 +31,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.toSize
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.collections.immutable.toImmutableList
@@ -66,6 +61,7 @@ import oolong.client.ui.components.BlockableContent
 import oolong.client.ui.components.ContentImage
 import oolong.client.ui.components.EmoticonText
 import oolong.client.ui.components.ErrorScreen
+import oolong.client.ui.components.rememberReadMark
 import oolong.client.ui.designsystem.Avatar
 import oolong.client.ui.designsystem.Chip
 import oolong.client.ui.designsystem.LocalContextMenus
@@ -76,10 +72,12 @@ import oolong.client.ui.designsystem.Refocus
 import oolong.client.ui.designsystem.Reveal
 import oolong.client.ui.designsystem.SegmentedControl
 import oolong.client.ui.designsystem.onSecondaryClick
+import oolong.client.ui.designsystem.rememberCoordinatesRef
 import oolong.client.ui.designsystem.states.DefaultLoadingScreen
 import oolong.client.ui.designsystem.states.StateScreen
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.designsystem.theme.Symbols
+import oolong.client.ui.designsystem.trackCoordinates
 import oolong.client.ui.main.OnTabReselected
 import oolong.client.ui.main.explore.FeedThreadEvents
 import oolong.client.ui.main.explore.rememberFeedThreadEvents
@@ -357,40 +355,44 @@ private fun HotThreadRow(
     modifier: Modifier = Modifier,
 ) {
     val thread = item.ranked.thread
+    val read = rememberReadMark(thread.id) != null
     val menus = LocalContextMenus.current
     val origin = rememberPageOrigin()
-    var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var pressAt by remember { mutableStateOf(Offset.Zero) }
-    var peeking by remember { mutableStateOf(false) }
+    val coords = rememberCoordinatesRef()
+    val holder = remember {
+        object {
+            var pressAt: Offset = Offset.Zero
+            var peeking: Boolean = false
+        }
+    }
     val peek = events.onPeek
     Row(
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         modifier = modifier
             .fillMaxWidth()
             .pageOrigin(origin)
-            .onGloballyPositioned { coordinates = it }
+            .trackCoordinates(coords)
             .pointerInput(menus) {
                 // The finger that opened the peek can slide onto its actions and lift
                 awaitEachGesture {
                     // Ahead of the row's own handling, so a right click already knows where it landed
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    pressAt = coordinates?.localToWindow(down.position) ?: Offset.Zero
+                    holder.pressAt = coords.localToWindow(down.position) ?: Offset.Zero
                     while (true) {
                         val change = awaitPointerEvent().changes.firstOrNull() ?: break
-                        val position = coordinates?.localToWindow(change.position) ?: break
                         if (!change.pressed) {
-                            if (peeking) menus?.liftFinger(position)
-                            peeking = false
+                            if (holder.peeking) coords.localToWindow(change.position)?.let { menus?.liftFinger(it) }
+                            holder.peeking = false
                             break
                         }
-                        if (peeking) menus?.moveFinger(position)
+                        if (holder.peeking) coords.localToWindow(change.position)?.let { menus?.moveFinger(it) }
                     }
                 }
             }
             .onSecondaryClick(enabled = peek != null) {
-                val layout = coordinates ?: return@onSecondaryClick
-                peeking = true
-                peek?.invoke(thread, Rect(layout.positionInWindow(), layout.size.toSize()), pressAt, origin)
+                val from = coords.windowRect() ?: return@onSecondaryClick
+                holder.peeking = true
+                peek?.invoke(thread, from, holder.pressAt, origin)
             }
             .combinedClickable(
                 onClick = {
@@ -400,9 +402,9 @@ private fun HotThreadRow(
                 onLongClickLabel = stringResource(R.string.btn_preview),
                 onLongClick = peek?.let {
                     {
-                        coordinates?.let { layout ->
-                            peeking = true
-                            it(thread, Rect(layout.positionInWindow(), layout.size.toSize()), pressAt, origin)
+                        coords.windowRect()?.let { from ->
+                            holder.peeking = true
+                            it(thread, from, holder.pressAt, origin)
                         }
                     }
                 },
@@ -414,7 +416,7 @@ private fun HotThreadRow(
             Text(
                 text = thread.title.ifEmpty { thread.abstract },
                 style = TextStyles.name,
-                color = ExtendedTheme.colors.text,
+                color = if (read) ExtendedTheme.colors.textSecondary else ExtendedTheme.colors.text,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )

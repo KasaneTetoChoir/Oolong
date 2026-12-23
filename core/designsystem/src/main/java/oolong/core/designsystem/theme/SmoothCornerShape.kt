@@ -178,18 +178,26 @@ private fun Path.smoothCorner(
     val turnOut = 45f * sOut
     val arcAngle = 90f - turnIn - turnOut
 
-    // The easing on one side: from the edge [reach] before the corner, a cubic with handles a and
-    // a + b along the edge, ending at the arc c further along the edge and d in from it
-    fun easing(s: Float, turn: Float): FloatArray {
-        val reach = (1 + s) * r
-        val c = r * tan(rad(turn / 2)) * cos(rad(turn))
-        val d = c * tan(rad(turn))
-        // The arc starts r × (1 - sin turn) short of the corner along the edge
-        val b = (reach - r * (1 - sin(rad(turn))) - c) / 3
-        return floatArrayOf(reach, 2 * b, b, c, d)
-    }
-    val (reachIn, aIn, bIn, cIn, dIn) = easing(sIn, turnIn)
-    val (reachOut, aOut, bOut, cOut, dOut) = easing(sOut, turnOut)
+    // The easing on each side, inlined to avoid per-corner FloatArray allocations:
+    // from the edge [reach] before the corner, a cubic with handles a and a + b along the edge,
+    // ending at the arc c further along the edge and d in from it.
+    val radTurnIn = rad(turnIn)
+    val cosTurnIn = cos(radTurnIn)
+    val sinTurnIn = sin(radTurnIn)
+    val reachIn = (1 + sIn) * r
+    val cIn = r * tan(rad(turnIn / 2)) * cosTurnIn
+    val dIn = cIn * tan(radTurnIn)
+    val bIn = (reachIn - r * (1 - sinTurnIn) - cIn) / 3
+    val aIn = 2 * bIn
+
+    val radTurnOut = rad(turnOut)
+    val cosTurnOut = cos(radTurnOut)
+    val sinTurnOut = sin(radTurnOut)
+    val reachOut = (1 + sOut) * r
+    val cOut = r * tan(rad(turnOut / 2)) * cosTurnOut
+    val dOut = cOut * tan(radTurnOut)
+    val bOut = (reachOut - r * (1 - sinTurnOut) - cOut) / 3
+    val aOut = 2 * bOut
 
     val start = corner - inward * reachIn
     val end = corner + outward * reachOut
@@ -197,7 +205,7 @@ private fun Path.smoothCorner(
     val arcEnd = end - outward * (aOut + bOut + cOut) - inward * dOut
     // The arc as a cubic, with handles along its end tangents
     val handle = 4f / 3f * tan(rad(arcAngle) / 4) * r
-    val startTangent = inward * cos(rad(turnIn)) + outward * sin(rad(turnIn))
+    val startTangent = inward * cosTurnIn + outward * sinTurnIn
     val endTangent = inward * sin(rad(turnOut)) + outward * cos(rad(turnOut))
 
     if (first) moveTo(start.x, start.y) else lineTo(start.x, start.y)

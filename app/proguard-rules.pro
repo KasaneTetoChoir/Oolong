@@ -98,9 +98,6 @@
 # Ignore JSR 305 annotations for embedding nullability information.
 -dontwarn javax.annotation.**
 
-# JSR 305 annotations are for embedding nullability information.
--dontwarn javax.annotation.**
-
 # A resource is loaded with a relative path so the package of this class must be preserved.
 -keepnames class okhttp3.internal.publicsuffix.PublicSuffixDatabase
 

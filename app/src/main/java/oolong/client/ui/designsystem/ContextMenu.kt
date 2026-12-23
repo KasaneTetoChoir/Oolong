@@ -50,7 +50,6 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Outline
@@ -85,6 +84,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
+import androidx.compose.ui.zIndex
 import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazePerformanceMode
@@ -151,12 +151,17 @@ class ContextMenuItem(
  * A larger look at what was long-pressed, shown above its menu: [content] grows out of [from],
  * the pressed thing's bounds in the window, and tapping it runs [onClick]. When that opens a page
  * from [origin], the page grows out of the preview, which stays until it has.
+ *
+ * With an [aspect], its height over its width, it is a picture: shown whole where there is room,
+ * else as wide as a preview is and cut to the room, for [content] to scroll. It then takes touches
+ * itself, and closes the menu with [ContextMenus.handOver] when tapped.
  */
 @Immutable
 class ContextMenuPreview(
     val from: Rect,
     val onClick: () -> Unit,
     val origin: PageOrigin? = null,
+    val aspect: Float? = null,
     val content: @Composable () -> Unit,
 )
 
@@ -207,6 +212,20 @@ class ContextMenus internal constructor() {
         dismissals++
     }
 
+    /** What the menu waits for before it goes, once its preview has been taken over ([handOver]). */
+    internal var handingOver by mutableStateOf<(suspend () -> Unit)?>(null)
+        private set
+
+    /**
+     * Lets what the preview opened carry on from it: that covers the menu and its preview from now
+     * on ([ContextMenuHost]'s `over`), and they go, unseen, once [covered] returns.
+     */
+    fun handOver(covered: suspend () -> Unit) {
+        if (request == null) return
+        finger = null
+        handingOver = covered
+    }
+
     /** Where that finger last lifted, counted so each lift is heard once. */
     internal var lift by mutableStateOf<Pair<Int, Offset>?>(null)
         private set
@@ -237,6 +256,7 @@ class ContextMenus internal constructor() {
             reopened++
             return current.id
         }
+        handingOver = null
         request = ContextMenuRequest(items, anchor, icon, iconTint, preview, ++shown)
         return shown
     }
@@ -280,6 +300,7 @@ class ContextMenus internal constructor() {
     internal fun closed(id: Long) {
         if (request?.id != id) return
         request = null
+        handingOver = null
         finger = null
         bounds = null
     }
@@ -301,9 +322,12 @@ fun KeepFromMenuGlass() {
 /** The window's context menus; null where there are none, as in previews and tests. */
 val LocalContextMenus = staticCompositionLocalOf<ContextMenus?> { null }
 
-/** Draws [content] with room for context menus over it. */
+/**
+ * Draws [content] with room for context menus over it. [over] is drawn over [content] and under
+ * the menus, but over a menu whose preview it took over ([ContextMenus.handOver]).
+ */
 @Composable
-fun ContextMenuHost(content: @Composable () -> Unit) {
+fun ContextMenuHost(over: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
     val menus = remember { ContextMenus() }
     var origin by remember { mutableStateOf(Offset.Zero) }
     // What a menu's glass blurs, captured only while one shows
@@ -313,6 +337,13 @@ fun ContextMenuHost(content: @Composable () -> Unit) {
             val sampled = menus.unsampleable == 0
             Box(modifier = if (menus.request != null && sampled) Modifier.hazeSource(backdrop) else Modifier) {
                 content()
+            }
+            Box(
+                modifier = Modifier
+                    .zIndex(if (menus.handingOver != null) 1f else 0f)
+                    .then(if (menus.request != null && sampled) Modifier.hazeSource(backdrop) else Modifier),
+            ) {
+                over()
             }
             menus.request?.let { request ->
                 key(request.id) {
@@ -431,6 +462,16 @@ private fun ContextMenuOverlay(menus: ContextMenus, request: ContextMenuRequest,
             if (reduced) lift.animateTo(0f, Motion.fadeOut()) else lift.snapTo(0f)
             menus.closed(request.id)
         }
+    }
+
+    LaunchedEffect(menus.handingOver) {
+        val covered = menus.handingOver ?: return@LaunchedEffect
+        if (closing) return@LaunchedEffect
+        closing = true
+        letGo = true
+        menus.closing(request.id)
+        covered()
+        menus.closed(request.id)
     }
 
     fun pick(item: ContextMenuItem) {
@@ -573,7 +614,7 @@ private fun ContextMenuOverlay(menus: ContextMenus, request: ContextMenuRequest,
                             val fade = ((g - 0.05f) / 0.3f).coerceIn(0f, 1f)
                             alpha = 1f - fade
                             val blur = IconBlur.toPx() * fade
-                            renderEffect = if (blur > 0.5f) BlurEffect(blur, blur) else null
+                            renderEffect = blurEffect(blur)
                         },
                     )
                 }
@@ -597,7 +638,7 @@ private fun ContextMenuOverlay(menus: ContextMenus, request: ContextMenuRequest,
                         alpha = (if (reduced) g.coerceIn(0f, 1f) else ((g - 0.2f) / 0.3f).coerceIn(0f, 1f)) * lerp(1f, UnderAlpha, sub.value)
                         // Under open children the menu stays in sight, blurred, as what they came from
                         val blur = (if (reduced) 0f else IconBlur.toPx() * (1f - ((g - 0.45f) / 0.4f).coerceIn(0f, 1f))) + (if (reduced) 0f else UnderBlur.toPx() * sub.value)
-                        renderEffect = if (blur > 0.5f) BlurEffect(blur, blur) else null
+                        renderEffect = blurEffect(blur)
                     }
                     // Inside the scaling, so items are measured against the menu as laid out
                     .onPlaced { itemsCoordinates = it }
@@ -674,7 +715,7 @@ private fun ContextMenuOverlay(menus: ContextMenus, request: ContextMenuRequest,
                     val l = lift.value
                     alpha = if (reduced) l.coerceIn(0f, 1f) else (l / 0.35f).coerceIn(0f, 1f)
                     val blur = if (reduced) 0f else IconBlur.toPx() * (1f - ((l - 0.35f) / 0.5f).coerceIn(0f, 1f))
-                    renderEffect = if (blur > 0.5f) BlurEffect(blur, blur) else null
+                    renderEffect = blurEffect(blur)
                 },
             ) {
                 if (preview != null) {
@@ -685,7 +726,7 @@ private fun ContextMenuOverlay(menus: ContextMenus, request: ContextMenuRequest,
                     ) {
                         preview.content()
                         // Over the content, so a tap anywhere on it opens what it shows
-                        Box(
+                        if (preview.aspect == null) Box(
                             modifier = Modifier
                                 .matchParentSize()
                                 .clickable(enabled = !closing) {
@@ -732,8 +773,9 @@ private fun ContextMenuOverlay(menus: ContextMenus, request: ContextMenuRequest,
             // the height; only a narrow window stacks them
             val beside = constraints.maxWidth - 2 * margin >= PreviewMinWidth.toPx() + menuGap + menuWidth
             if (beside) {
-                val width = min(constraints.maxWidth - 2 * margin - menuGap - menuWidth, PreviewMaxWidth.toPx())
-                val placeable = previewMeasurable.measure(Constraints(minWidth = width.roundToInt(), maxWidth = width.roundToInt()))
+                val most = min(constraints.maxWidth - 2 * margin - menuGap - menuWidth, PreviewMaxWidth.toPx())
+                val placeable = previewMeasurable.measure(previewConstraints(most, room, preview.aspect))
+                val width = placeable.width.toFloat()
                 val shown = min(placeable.height.toFloat(), room)
                 items = itemsMeasurable.measure(Constraints(maxHeight = room.roundToInt()))
                 val groupLeft = (constraints.maxWidth - (width + menuGap + items.width)) / 2
@@ -748,11 +790,12 @@ private fun ContextMenuOverlay(menus: ContextMenus, request: ContextMenuRequest,
                 // The preview stays where the pressed thing was as far as it can, with the menu
                 // under it, and has all the height the menu leaves; at least a share of the room
                 // however long the menu, which scrolls in what is left
-                val width = min(constraints.maxWidth - 2 * margin, PreviewMaxWidth.toPx())
+                val most = min(constraints.maxWidth - 2 * margin, PreviewMaxWidth.toPx())
                 val maxHeight = max(room - menuGap - menuHeight, room * PreviewMinHeight)
                 // Laid out whole and cut at the bottom: squeezed into less height, what overflowed
                 // was centred and drawn over what came before it, as a picture over the text
-                val placeable = previewMeasurable.measure(Constraints(minWidth = width.roundToInt(), maxWidth = width.roundToInt()))
+                val placeable = previewMeasurable.measure(previewConstraints(most, maxHeight, preview.aspect))
+                val width = placeable.width.toFloat()
                 val shown = min(placeable.height.toFloat(), maxHeight.coerceAtLeast(0f))
                 items = itemsMeasurable.measure(Constraints(maxHeight = (room - menuGap - shown).roundToInt().coerceAtLeast(0)))
                 val total = shown + menuGap + items.height
@@ -1095,7 +1138,7 @@ private fun ChildMenu(
                         val p = progress()
                         alpha = ((p - 0.1f) / 0.4f).coerceIn(0f, 1f)
                         val blur = if (childBlurs) IconBlur.toPx() * (1f - ((p - 0.25f) / 0.5f).coerceIn(0f, 1f)) else 0f
-                        renderEffect = if (blur > 0.5f) BlurEffect(blur, blur) else null
+                        renderEffect = blurEffect(blur)
                     },
                 ) {
                     Divider(color = colors.divider, modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp))
@@ -1188,6 +1231,17 @@ private fun Modifier.menuGlass(backdrop: HazeState): Modifier {
         }
     }
     return hazeBlur(input = HazeInput.Sources(backdrop), style = style, performanceMode = BigBlurPerformance)
+}
+
+/**
+ * How a preview is measured in [width] by [height] at most: laid out as wide as that, or, a picture
+ * of height over width [aspect], whole within it, unless that leaves it too narrow to make out.
+ */
+private fun previewConstraints(width: Float, height: Float, aspect: Float?): Constraints {
+    if (aspect == null || aspect <= 0f) return Constraints(minWidth = width.roundToInt(), maxWidth = width.roundToInt())
+    val whole = min(width, height / aspect)
+    val shown = if (whole >= width * PreviewNarrowest) whole else width
+    return Constraints.fixed(shown.roundToInt().coerceAtLeast(1), min(height, shown * aspect).roundToInt().coerceAtLeast(1))
 }
 
 /** Behind a preview: the page blurred and dimmed; dimmed only where glass is off or unsupported. */
@@ -1285,6 +1339,9 @@ private const val PreviewMinHeight = 0.4f
 
 /** The narrowest a preview may be to have its menu beside it rather than under it. */
 private val PreviewMinWidth = 360.dp
+
+/** The share of a preview's width a picture shown whole may be narrowed to. */
+private const val PreviewNarrowest = 0.6f
 
 private val PreviewGap = 12.dp
 private val PreviewBackdropBlur = 20.dp

@@ -32,7 +32,7 @@ class ReplyViewModelTest {
     fun `uploads the pictures first and posts them after the text`() = runTest {
         coEvery { repository.uploadPictures("测试", listOf("content://a"), true) } returns listOf("#(pic,1,2,3)")
         coEvery { repository.reply(target, "文字\n#(pic,1,2,3)", null) } returns PostedReply(9, 100, "")
-        val viewModel = ReplyViewModel(repository, mockk(relaxed = true), backgroundScope)
+        val viewModel = ReplyViewModel(repository, mockk(relaxed = true))
         viewModel.addImages(listOf("content://a"))
         viewModel.setOriginalImages(true)
 
@@ -47,7 +47,7 @@ class ReplyViewModelTest {
     @Test
     fun `nothing is posted when a picture fails to upload`() = runTest {
         coEvery { repository.uploadPictures(any(), any(), any()) } throws IOException()
-        val viewModel = ReplyViewModel(repository, mockk(relaxed = true), backgroundScope)
+        val viewModel = ReplyViewModel(repository, mockk(relaxed = true))
         viewModel.addImages(listOf("content://a", "content://b"))
         viewModel.removeImage(0)
 
@@ -62,7 +62,7 @@ class ReplyViewModelTest {
 
     @Test
     fun `a picture picked again is kept once`() = runTest {
-        val viewModel = ReplyViewModel(repository, mockk(relaxed = true), backgroundScope)
+        val viewModel = ReplyViewModel(repository, mockk(relaxed = true))
         viewModel.addImages(listOf("content://a", "content://b"))
         viewModel.addImages(listOf("content://b", "content://c"))
 
@@ -72,7 +72,7 @@ class ReplyViewModelTest {
     @Test
     fun `the little tail goes after the text unless turned off`() = runTest {
         coEvery { repository.reply(target, any(), null) } returns PostedReply(9, 100, "")
-        val viewModel = ReplyViewModel(repository, mockk(relaxed = true), backgroundScope)
+        val viewModel = ReplyViewModel(repository, mockk(relaxed = true))
 
         viewModel.send(target, "文字", tbs = null, tail = "尾巴")
         runCurrent()
@@ -89,7 +89,7 @@ class ReplyViewModelTest {
     fun `a request to verify is kept for the composer to show`() = runTest {
         val challenge = VerificationChallenge.Security(code = 3250021)
         coEvery { repository.reply(any(), any(), any()) } throws VerificationRequiredException(3250021, "", challenge)
-        val viewModel = ReplyViewModel(repository, mockk(relaxed = true), backgroundScope)
+        val viewModel = ReplyViewModel(repository, mockk(relaxed = true))
 
         viewModel.send(target, "文字", tbs = null)
         runCurrent()
@@ -104,7 +104,7 @@ class ReplyViewModelTest {
         val challenge = VerificationChallenge.Captcha("md5", "6", "https://seccaptcha.baidu.com/page", null)
         coEvery { repository.reply(target, "文字", null, null) } throws VerificationRequiredException(6, "", challenge)
         coEvery { repository.reply(target, "文字", null, CaptchaAnswer("{}", "md5", "6")) } returns PostedReply(9, 100, "")
-        val viewModel = ReplyViewModel(repository, mockk(relaxed = true), backgroundScope)
+        val viewModel = ReplyViewModel(repository, mockk(relaxed = true))
 
         viewModel.send(target, "文字", tbs = null)
         runCurrent()
@@ -122,7 +122,7 @@ class ReplyViewModelTest {
     fun `a captcha of another kind still points to the official client`() = runTest {
         coEvery { repository.reply(target, "文字", null, null) } throws
             VerificationRequiredException(5, "", VerificationChallenge.Captcha("md5", "4", "https://x", null))
-        val viewModel = ReplyViewModel(repository, mockk(relaxed = true), backgroundScope)
+        val viewModel = ReplyViewModel(repository, mockk(relaxed = true))
 
         viewModel.send(target, "文字", tbs = null)
         runCurrent()

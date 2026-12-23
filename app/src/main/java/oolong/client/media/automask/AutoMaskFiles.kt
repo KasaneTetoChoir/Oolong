@@ -17,7 +17,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import oolong.client.arch.ApplicationScope
 import oolong.client.arch.IoDispatcher
@@ -84,11 +83,13 @@ class AutoMaskFiles @Inject constructor(
     /** What [abilities] need on the phone: their own files and the runtime. */
     private fun needs(abilities: Collection<Ability>): List<Remote> = abilities.flatMap { abilityFiles.getValue(it) } + listOfNotNull(runtime)
 
-    // Its own client, as the updater's: the app's carry Tieba's cookies
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .build()
+    // Its own client, as the updater's: the app's carry Tieba's cookies; shares root pool/dispatcher
+    private val client by lazy {
+        oolong.client.data.identity.SharedOkHttp.client.newBuilder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .build()
+    }
 
     init {
         // Files of models since replaced, left from before: nothing reads them any more

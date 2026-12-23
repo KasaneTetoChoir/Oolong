@@ -57,8 +57,8 @@ fun ActionItem(
 }
 
 @Composable
-fun BackNavigationIcon(onBackPressed: () -> Unit) {
-    ProvideContentColor(color = ExtendedTheme.colors.topBarContent) {
+fun BackNavigationIcon(color: Color = ExtendedTheme.colors.topBarContent, onBackPressed: () -> Unit) {
+    ProvideContentColor(color = color) {
         IconButton(onClick = onBackPressed) {
             Icon(
                 imageVector = ImageVector.vectorResource(id = R.drawable.ic_round_arrow_back),

@@ -22,9 +22,9 @@ fun <K : Any, T> QueryClient.pager(
     val holder = Any()
     val pager = Pager(scope, initialKey, itemKey, refreshMode) { key ->
         val page = load(key)
-        page.copy(items = hold(holder, page.items, normalize))
+        page.copy(items = hold(holder, page.items, normalize, replace = refreshing && refreshMode == RefreshMode.Replace))
     }
-    scope.launch { entityChanges.collect { pager.update { items -> latest(items, normalize) } } }
+    scope.launch { entityChangesFor(holder).collect { pager.update { items -> latest(items, normalize) } } }
     scope.coroutineContext.job.invokeOnCompletion { release(holder) }
     return pager
 }

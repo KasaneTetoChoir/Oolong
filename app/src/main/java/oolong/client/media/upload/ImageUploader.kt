@@ -40,7 +40,7 @@ class ImageUploader(
         const val ORIGIN_IMAGE_MAX_SIZE = 10485760
 
         /** The most pixels a picture drawn again for upload keeps, compressed and as the original. */
-        private const val IMAGE_MAX_PIXELS = 16_000_000L
+        const val IMAGE_MAX_PIXELS = 16_000_000L
         private const val ORIGIN_IMAGE_MAX_PIXELS = 32_000_000L
 
         const val PIC_WATER_TYPE_NO = "0"
@@ -99,34 +99,34 @@ class ImageUploader(
         }
         try {
             var last: UploadPictureResponse? = null
-            for (chunk in 0 until totalChunkNum) {
-                val isFinish = chunk == totalChunkNum - 1
-                val curChunkSize = if (isFinish && !isMultipleChunkSize) {
-                    fileLength % chunkSize
-                } else {
-                    chunkSize
-                }.toInt()
-                val chunkBytes = ByteArray(curChunkSize)
-                withContext(Dispatchers.IO) {
-                    RandomAccessFile(file, "r").use {
-                        it.seek(chunk * chunkSize.toLong())
-                        it.read(chunkBytes)
+            val buffer = ByteArray(chunkSize.coerceAtMost(fileLength.toInt().coerceAtLeast(1)))
+            RandomAccessFile(file, "r").use { raf ->
+                for (chunk in 0 until totalChunkNum) {
+                    val isFinish = chunk == totalChunkNum - 1
+                    val curChunkSize = if (isFinish && !isMultipleChunkSize) {
+                        fileLength % chunkSize
+                    } else {
+                        chunkSize
+                    }.toInt()
+                    withContext(Dispatchers.IO) {
+                        raf.seek(chunk * chunkSize.toLong())
+                        raf.readFully(buffer, 0, curChunkSize)
                     }
-                }
-                last = remote.uploadPictureChunk(
-                    PictureChunk(
-                        resourceId = "$fileMd5$chunkSize",
-                        chunkNo = chunk.toInt() + 1,
-                        isFinish = isFinish,
-                        size = fileLength,
-                        width = width,
-                        height = height,
-                        saveOrigin = isOriginImage,
-                        watermark = watermark,
-                        forumName = forumName,
-                        bytes = chunkBytes.toByteString(),
+                    last = remote.uploadPictureChunk(
+                        PictureChunk(
+                            resourceId = "$fileMd5$chunkSize",
+                            chunkNo = chunk.toInt() + 1,
+                            isFinish = isFinish,
+                            size = fileLength,
+                            width = width,
+                            height = height,
+                            saveOrigin = isOriginImage,
+                            watermark = watermark,
+                            forumName = forumName,
+                            bytes = buffer.toByteString(0, curChunkSize),
+                        )
                     )
-                )
+                }
             }
             val result = checkNotNull(last).toUploadPictureResultBean()
             if (result.picId.isNullOrEmpty() || result.picInfo == null) {

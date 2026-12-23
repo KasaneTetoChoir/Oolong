@@ -64,7 +64,7 @@ class PageOrigins {
         private set
 
     /** The origin of each page opened from one, by the page's content key. */
-    private val opened = mutableMapOf<Any, PageOriginKey>()
+    private val opened = mutableStateMapOf<Any, PageOriginKey>()
 
     /** The page and origin turning into each other in the transition under way. */
     internal var morph by mutableStateOf<Morph?>(null)
@@ -132,6 +132,9 @@ class PageOrigins {
         if (!peek) heroes.keys.retainAll(kept + listOfNotNull(flight))
         return morph != null
     }
+
+    /** The origin the page with content [key] opened from, kept while that page shrinks into it. */
+    internal fun originOf(key: Any): PageOriginKey? = morph?.takeIf { it.page == key }?.origin ?: opened[key]
 
     /** Ends any morph, for a transition that is not between pages framed alone. */
     internal fun clear() {
@@ -238,9 +241,14 @@ fun rememberPageOrigin(): PageOrigin {
 @Composable
 fun Modifier.pageOrigin(origin: PageOrigin): Modifier {
     if (LocalPageSharedTransitionScope.current == null) return this
+    val origins = LocalPageOrigins.current
     val visibility = LocalNavAnimatedContentScope.current
     SideEffect { origin.visibility = visibility }
-    val enabled = !origin.standIn && currentMorph()?.origin == origin.key
+    val enabled by remember(origins, origin) {
+        androidx.compose.runtime.derivedStateOf {
+            !origin.standIn && origins?.morph?.origin == origin.key
+        }
+    }
     val state = rememberMorphState(origin.key, enabled) ?: return this
     // Lifted out of the page it shows on, it takes that page's ground along
     return morphing(state, visibility, enabled)
@@ -298,7 +306,10 @@ fun openedWithHero(): PageHero? {
 @Composable
 fun Modifier.pageHero(source: PageHeroSource): Modifier {
     val origins = LocalPageOrigins.current ?: return this
-    return heroing(source.key, enabled = origins.flies(source.key))
+    val enabled by remember(origins, source.key) {
+        androidx.compose.runtime.derivedStateOf { origins.flies(source.key) }
+    }
+    return heroing(source.key, enabled = enabled)
 }
 
 /** Where the image the page around here was opened with lands; nothing if it was opened without one. */
@@ -328,18 +339,22 @@ private fun Modifier.heroing(key: PageHeroKey, enabled: Boolean): Modifier {
     }
 }
 
-/** Has the page framed alone with content [key] turn into the origin it opened from, and back. */
+/**
+ * Has the page framed alone with content [key] turn into the origin it opened from, and back.
+ * Always in place on such a page, though only taking part in its own morph: added as going back
+ * starts, it would not have been placed yet, and the page would start at its origin's size.
+ */
 @Composable
 internal fun Modifier.pageMorph(key: Any): Modifier {
     val origins = LocalPageOrigins.current ?: return this
-    val morph = origins.morph
-    if (morph == null || morph.page != key) return this
-    val state = rememberMorphState(morph.origin, enabled = true) ?: return this
-    DisposableEffect(origins, state) {
-        origins.morphState = state
-        onDispose { if (origins.morphState === state) origins.morphState = null }
+    val origin = origins.originOf(key) ?: return this
+    val enabled = origins.morph?.page == key
+    val state = rememberMorphState(origin, enabled) ?: return this
+    DisposableEffect(origins, state, enabled) {
+        if (enabled) origins.morphState = state
+        onDispose { if (enabled && origins.morphState === state) origins.morphState = null }
     }
-    return morphing(state, LocalNavAnimatedContentScope.current, enabled = true)
+    return morphing(state, LocalNavAnimatedContentScope.current, enabled, isPage = true)
 }
 
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -355,14 +370,19 @@ private fun Modifier.morphing(
     state: SharedTransitionScope.SharedContentState,
     visibility: AnimatedVisibilityScope,
     enabled: Boolean,
+    isPage: Boolean = false,
 ): Modifier {
+    // Opening, the page fades in as it starts to grow. Going back, it shrinks whole for a while
+    // first, as a peek shows it, and fades into its origin on the way
+    val opening = PageTransitions.seeked<Float>(end = MorphFade)
+    val closing = PageTransitions.seeked<Float>(start = MorphBackFadeStart, end = MorphBackFadeEnd)
     val scope = LocalPageSharedTransitionScope.current ?: return this
     return with(scope) {
         this@morphing.sharedBounds(
             sharedContentState = state,
             animatedVisibilityScope = visibility,
-            enter = if (enabled) fadeIn(PageTransitions.seeked(end = MorphFade)) else EnterTransition.None,
-            exit = if (enabled) fadeOut(PageTransitions.seeked(end = MorphFade)) else ExitTransition.None,
+            enter = if (enabled) fadeIn(if (isPage) opening else closing) else EnterTransition.None,
+            exit = if (enabled) fadeOut(if (isPage) closing else opening) else ExitTransition.None,
             boundsTransform = { _, _ -> PageTransitions.seeked() },
             resizeMode = scaleToBounds(ContentScale.FillWidth, Alignment.TopCenter),
         )
@@ -382,3 +402,7 @@ private const val HeroFade = 0.6f
 
 /** How far into a morph the page has faded in, and its origin out. */
 internal const val MorphFade = 0.4f
+
+/** Where in a morph back the page fades into its origin. */
+private const val MorphBackFadeStart = 0.3f
+private const val MorphBackFadeEnd = 0.7f

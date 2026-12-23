@@ -164,26 +164,6 @@ class ForumRemoteDataSourceTest {
     }
 
     @Test
-    fun `a forum opening names no tab, and its quick half asks for no adverts`() = runTest {
-        enqueue(FrsPageResponse(data_ = FrsPageResponseData()).encode())
-        enqueue(FrsPageResponse(data_ = FrsPageResponseData()).encode())
-
-        dataSource.page("吧名", forumId = 52, tab = null, page = 1, loadType = 1, sortType = -1, firstGet = FirstGet.Less, commonInfo = "{}")
-        val quick = FrsPageRequest.ADAPTER.decode(sentData("/c/f/frs/page?cmd=301001&format=protobuf")).data_!!
-        dataSource.page("吧名", forumId = 52, tab = null, page = 1, loadType = 1, sortType = -1, firstGet = FirstGet.Normal)
-        val full = FrsPageRequest.ADAPTER.decode(sentData("/c/f/frs/page?cmd=301001&format=protobuf")).data_!!
-
-        assertEquals(listOf(0L, 0, 0, ""), listOf(quick.forum_id, quick.tab_id, quick.tab_type, quick.tab_name))
-        assertEquals("", quick.frs_common_info)
-        assertEquals(1 to 0, quick.first_get_less_data to quick.first_get_normal_data)
-        assertEquals(0 to 1, full.first_get_less_data to full.first_get_normal_data)
-        assertEquals(FrsAdParam(load_count = 0, refresh_count = 0, yoga_lib_version = ""), quick.ad_param)
-        assertEquals(FrsAdParam(load_count = 0, refresh_count = 1, yoga_lib_version = ""), full.ad_param)
-        assertEquals(1 to 2, quick.request_times to full.request_times)
-        assertEquals("""{"pre_ad_thread_count":0,"iadex":"","req_type":0,"floor_info":"","nad_core_version":"6.54.5"}""", full.ad_ext_params)
-    }
-
-    @Test
     fun `requests the threads of listed ids`() = runTest {
         enqueue(ThreadListResponse(data_ = ThreadListResponseData()).encode())
 

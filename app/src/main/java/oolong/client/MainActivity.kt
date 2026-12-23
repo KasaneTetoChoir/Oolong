@@ -63,10 +63,12 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toDrawable
+import androidx.core.net.toUri
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.flowWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.window.layout.FoldingFeature
@@ -98,6 +100,7 @@ import oolong.client.background.notify.NotifyJobService
 import oolong.client.background.sign.AutoSign
 import oolong.client.data.account.AccountRepository
 import oolong.client.data.error.userMessage
+import oolong.client.data.history.ReadThreads
 import oolong.client.data.identity.ClientUtils
 import oolong.client.data.legacy.LegacyImport
 import oolong.client.data.link.ClipBoardForumLink
@@ -132,6 +135,7 @@ import oolong.client.ui.components.CopySheetHost
 import oolong.client.ui.components.CopySheets
 import oolong.client.ui.components.LocalCopySheets
 import oolong.client.ui.components.LocalNow
+import oolong.client.ui.components.LocalReadThreads
 import oolong.client.ui.components.rememberMinuteClock
 import oolong.client.ui.designsystem.AlertDialog
 import oolong.client.ui.designsystem.AppDialogHost
@@ -190,8 +194,13 @@ open class MainActivity : AppCompatActivity() {
     @Inject
     lateinit var blockShortcuts: BlockShortcuts
 
+    @Inject
+    lateinit var readThreads: ReadThreads
+
     private val handler = Handler(Looper.getMainLooper())
     private val newMessageReceiver: BroadcastReceiver = NewMessageReceiver()
+    private var messageReceiverRegistered = false
+    private var firstStart = true
 
     private val notificationCountFlow: MutableSharedFlow<Int> =
         MutableSharedFlow(replay = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -265,7 +274,7 @@ open class MainActivity : AppCompatActivity() {
                 throw e
             } catch (e: Exception) {
                 toastShort(e.userMessage(this@MainActivity))
-                e.printStackTrace()
+                Log.w("MainActivity", "Failed to refresh account", e)
             }
         }
     }
@@ -279,11 +288,25 @@ open class MainActivity : AppCompatActivity() {
         }
     }
 
-    // A day whose alarm never went off is signed now, while the app can start the signing itself
-    private fun initAutoSign() {
-        runCatching {
-            AutoSign.schedule(this)
-            AutoSign.catchUp(this, foreground = true)
+    private fun syncNotifyJob(loggedIn: Boolean) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching {
+                val jobScheduler = getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
+                val jobId = JobServiceUtil.getJobId(this@MainActivity)
+                if (!loggedIn) {
+                    jobScheduler.cancel(jobId)
+                    return@launch
+                }
+                if (jobScheduler.getPendingJob(jobId) != null) return@launch
+                val builder = JobInfo.Builder(
+                    jobId,
+                    ComponentName(this@MainActivity, NotifyJobService::class.java),
+                )
+                    .setPersisted(true)
+                    .setPeriodic(30 * 60 * 1000L)
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                jobScheduler.schedule(builder.build())
+            }
         }
     }
 
@@ -294,26 +317,35 @@ open class MainActivity : AppCompatActivity() {
         if (alone) return
         ClipBoardLinkDetector.onStart()
         runCatching {
-            ContextCompat.registerReceiver(
-                this,
-                newMessageReceiver,
-                newIntentFilter(NotifyJobService.ACTION_NEW_MESSAGE),
-                ContextCompat.RECEIVER_NOT_EXPORTED
-            )
-            startService(Intent(this, NotifyJobService::class.java))
-            val builder = JobInfo.Builder(
-                JobServiceUtil.getJobId(this),
-                ComponentName(this, NotifyJobService::class.java)
-            )
-                .setPersisted(true)
-                .setPeriodic(30 * 60 * 1000L)
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-            val jobScheduler = getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
-            jobScheduler.schedule(builder.build())
+            if (!messageReceiverRegistered) {
+                ContextCompat.registerReceiver(
+                    this,
+                    newMessageReceiver,
+                    newIntentFilter(NotifyJobService.ACTION_NEW_MESSAGE),
+                    ContextCompat.RECEIVER_NOT_EXPORTED,
+                )
+                messageReceiverRegistered = true
+            }
+        }
+        if (firstStart) {
+            firstStart = false
+        } else {
+            syncNotifyJob(accountRepository.current.value != null)
         }
         handler.postDelayed({
             requestNotificationPermission()
         }, 100)
+    }
+
+    override fun onStop() {
+        if (!alone) {
+            handler.removeCallbacksAndMessages(null)
+            if (messageReceiverRegistered) {
+                runCatching { unregisterReceiver(newMessageReceiver) }
+                messageReceiverRegistered = false
+            }
+        }
+        super.onStop()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -337,8 +369,17 @@ open class MainActivity : AppCompatActivity() {
         )
         window.decorView.setBackgroundColor(0)
         window.setBackgroundDrawable(0.toDrawable())
-        lifecycleScope.launch {
+        // Defer non-critical startup housekeeping past first-frame rendering.
+        lifecycleScope.launch(Dispatchers.IO) {
+            delay(App.STARTUP_DEFER_MILLIS)
             ClientUtils.setActiveTimestamp()
+            if (!alone) {
+                syncNotifyJob(accountRepository.current.value != null)
+                runCatching {
+                    AutoSign.schedule(this@MainActivity)
+                    AutoSign.catchUp(this@MainActivity, foreground = true)
+                }
+            }
         }
         // A recreated activity restores its pages, the linked one among them
         if (savedInstanceState == null) intent?.let { checkIntent(it) }
@@ -348,11 +389,11 @@ open class MainActivity : AppCompatActivity() {
             return
         }
         fetchAccount()
-        initAutoSign()
         // Notifications are about the account's messages, so they are asked for once one logs in
         lifecycleScope.launch {
-            accountRepository.current.map { it != null }.distinctUntilChanged().drop(1).filter { it }.collect {
-                requestNotificationPermission()
+            accountRepository.current.map { it != null }.distinctUntilChanged().drop(1).collect { loggedIn ->
+                syncNotifyJob(loggedIn)
+                if (loggedIn) requestNotificationPermission()
             }
         }
     }
@@ -419,13 +460,13 @@ open class MainActivity : AppCompatActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // Only a focused window is given the clipboard
-        if (hasFocus && !alone) ClipBoardLinkDetector.check(this)
+        if (hasFocus && !alone) ClipBoardLinkDetector.check(this, lifecycleScope)
     }
 
     private fun openClipBoardLink(link: ClipBoardLink) {
         when (link) {
             is ClipBoardThreadLink -> {
-                link.threadId.toLongOrNull()?.let { navigate(ThreadKey(it)) }
+                (link.url.toUri().toTiebaKey() ?: link.threadId.toLongOrNull()?.let { ThreadKey(it) })?.let { navigate(it) }
             }
 
             is ClipBoardForumLink -> {
@@ -665,6 +706,7 @@ open class MainActivity : AppCompatActivity() {
                     LocalNow provides now,
                     LocalNavigator provides navigator,
                     LocalBlockShortcuts provides blockShortcuts,
+                    LocalReadThreads provides readThreads.replies.collectAsStateWithLifecycle(),
                     LocalCopySheets provides copySheets,
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {

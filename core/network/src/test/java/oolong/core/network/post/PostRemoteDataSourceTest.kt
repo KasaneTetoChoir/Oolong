@@ -29,6 +29,10 @@ import oolong.core.network.protos.addPost.AddPostRequest
 import oolong.core.network.protos.addPost.AddPostRequestData
 import oolong.core.network.protos.addPost.AddPostResponse
 import oolong.core.network.protos.addPost.AddPostResponseData
+import oolong.core.network.protos.addThread.AddThreadRequest
+import oolong.core.network.protos.addThread.AddThreadRequestData
+import oolong.core.network.protos.addThread.AddThreadResponse
+import oolong.core.network.protos.addThread.AddThreadResponseData
 import oolong.core.network.testing.withoutStatistics
 import org.junit.After
 import kotlin.random.Random
@@ -171,5 +175,57 @@ class PostRemoteDataSourceTest {
 
         enqueue(AddPollPostResponse(error = Error(error_code = 3, error_msg = "投票已结束")))
         assertEquals(3, assertFailsWith<TiebaServerException> { dataSource.addPollPost(100, 52, listOf(1)) }.code)
+    }
+
+    @Test
+    fun `starts a thread on the same pipeline as replies`() = runTest {
+        server.enqueue(MockResponse.Builder().body(Buffer().write(AddThreadResponse(data_ = AddThreadResponseData(tid = "300", pid = "400")).encode())).build())
+
+        val posted = dataSource.addThread(AddThreadRequestData(fid = "52", kw = "吧名", title = "标题", content = "正文"), tbs = "page-tbs")
+
+        val parts = parts("/c/c/thread/add?cmd=309730&format=protobuf")
+        val sent = AddThreadRequest.ADAPTER.decode(parts.last().second).data_!!
+        assertEquals("page-tbs", sent.common?.tbs)
+        assertEquals("", sent.tbs)
+        assertEquals("吧名", sent.kw)
+        assertEquals("标题", sent.title)
+        assertEquals("300", posted.tid)
+    }
+
+    @Test
+    fun `a new thread repeats its pictures, hiding and declaration in ext`() = runTest {
+        enqueue(AddThreadResponse(data_ = AddThreadResponseData(tid = "1", pid = "2")))
+
+        dataSource.addThread(
+            AddThreadRequestData(fid = "52", kw = "吧名", content = "正文#(pic,abc,100,200)", is_hide = "1"),
+            contentStatement = ContentStatement.ORIGINAL,
+        )
+
+        val sent = AddThreadRequest.ADAPTER.decode(parts("/c/c/thread/add?cmd=309730&format=protobuf").last().second).data_!!
+        assertEquals("""{"need_image":1,"is_hide":1,"need_follow_forum":0,"content_statement":"贴子原创声明"}""", sent.ext)
+    }
+
+    @Test
+    fun `a new thread without pictures or declaration says so in ext`() {
+        assertEquals("""{"need_image":0,"is_hide":0,"need_follow_forum":0}""", threadExt(hasPictures = false, hidden = false, contentStatement = null))
+    }
+
+    @Test
+    fun `a new thread asks for a captcha as a reply does`() = runTest {
+        server.enqueue(
+            MockResponse.Builder().body(
+                Buffer().write(
+                    AddThreadResponse(
+                        error = Error(error_code = 6, error_msg = "需要验证"),
+                        data_ = AddThreadResponseData(info = PostAntiInfo(need_vcode = "1", vcode_md5 = "md5", vcode_type = "6", vcode_pic_url = "https://captcha")),
+                    ).encode()
+                )
+            ).build()
+        )
+
+        val error = assertFailsWith<VerificationRequiredException> { dataSource.addThread(AddThreadRequestData(fid = "52", kw = "吧名")) }
+        val captcha = assertIs<VerificationChallenge.Captcha>(error.challenge)
+        assertEquals("6", captcha.vcodeType)
+        assertEquals("https://captcha", captcha.picUrl)
     }
 }

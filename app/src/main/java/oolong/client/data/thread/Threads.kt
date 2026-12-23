@@ -58,8 +58,25 @@ private fun Post.filledFrom(older: Post) = copy(
 )
 
 /** Marks [post] and the replies shown inside it as entities: the post first, then its replies as it has them. */
-fun Normalizer.post(post: Post): Post =
-    Posts(post).let { latest -> latest.copy(subPosts = latest.subPosts.map { SubPosts(it) }.toImmutableList()) }
+fun Normalizer.post(post: Post): Post {
+    val latest = Posts(post)
+    val subPosts = latest.subPosts
+    if (subPosts.isEmpty()) return latest
+    var updatedSubs: ArrayList<SubPost>? = null
+    for (i in subPosts.indices) {
+        val sub = subPosts[i]
+        val next = SubPosts(sub)
+        if (updatedSubs != null) {
+            updatedSubs.add(next)
+        } else if (next !== sub) {
+            updatedSubs = ArrayList<SubPost>(subPosts.size).apply {
+                for (j in 0 until i) add(subPosts[j])
+                add(next)
+            }
+        }
+    }
+    return if (updatedSubs == null) latest else latest.copy(subPosts = updatedSubs.toImmutableList())
+}
 
 /** What the user does to a thread or its posts from wherever they show, seen at once everywhere they do. */
 @Singleton

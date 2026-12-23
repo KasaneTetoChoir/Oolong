@@ -13,6 +13,7 @@ fun Uri.toDeepLinkKey(): Key? {
     return when (host) {
         "forum" -> argument?.takeIf { it.isNotEmpty() }?.let(::ForumKey)
         "thread" -> argument?.toLongOrNull()?.let(::ThreadKey)
+        "chat" -> argument?.toLongOrNull()?.let { PrivateChatKey(it) }
         "notifications" -> NotificationsKey(argument?.toIntOrNull() ?: 0)
         "history" -> HistoryKey
         "search" -> SearchKey(getQueryParameter("keyword").orEmpty())

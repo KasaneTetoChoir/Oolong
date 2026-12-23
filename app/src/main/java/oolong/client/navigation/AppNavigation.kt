@@ -42,11 +42,13 @@ import oolong.client.navigation.transition.PagePeek
 import oolong.client.navigation.transition.PageTransitions
 import oolong.client.navigation.transition.rememberPageScenes
 import oolong.client.ui.captcha.CaptchaPage
+import oolong.client.ui.chat.PrivateChatPage
 import oolong.client.ui.designsystem.LocalNavigationRailShown
 import oolong.client.ui.designsystem.adaptive.LocalWindowSizeClass
 import oolong.client.ui.designsystem.adaptive.WindowHeightSizeClass
 import oolong.client.ui.designsystem.adaptive.WindowWidthSizeClass
 import oolong.client.ui.designsystem.theme.CapTextScale
+import oolong.client.ui.drafts.DraftsPage
 import oolong.client.ui.editor.ImageEditorHost
 import oolong.client.ui.forum.ForumPage
 import oolong.client.ui.forum.detail.ForumDetailPage
@@ -64,6 +66,7 @@ import oolong.client.ui.main.NavigationItem
 import oolong.client.ui.main.NavigationRail
 import oolong.client.ui.main.notifications.NotificationsPage
 import oolong.client.ui.main.rememberMainTabItems
+import oolong.client.ui.newthread.NewThreadPage
 import oolong.client.ui.offline.OfflineThreadsPage
 import oolong.client.ui.photoview.LocalPhotoFloors
 import oolong.client.ui.photoview.PhotoViewerHost
@@ -105,6 +108,7 @@ import oolong.client.ui.topic.TopicPage
 import oolong.client.ui.user.UserProfilePage
 import oolong.client.ui.user.edit.EditProfilePage
 import oolong.client.ui.user.follows.UserFollowsPage
+import oolong.client.ui.user.member.ForumMemberSheet
 import oolong.client.ui.webview.WebViewPage
 
 /** Whether the entry being composed is the top of the back stack, as opposed to one below a sheet or dialog. */
@@ -124,7 +128,9 @@ private fun KeyContent(key: Key) {
         is ForumRuleDetailKey -> ForumRuleDetailPage(key)
         is ForumSearchPostKey -> ForumSearchPostPage(key)
         is UserProfileKey -> UserProfilePage(key)
+        is ForumMemberSheetKey -> ForumMemberSheet(key)
         is UserFollowsKey -> UserFollowsPage(key)
+        is PrivateChatKey -> PrivateChatPage(key)
         EditProfileKey -> EditProfilePage()
         is NotificationsKey -> NotificationsPage(initialTab = key.initialTab)
         is SearchKey -> SearchPage(keyword = key.keyword)
@@ -132,10 +138,12 @@ private fun KeyContent(key: Key) {
         ThreadStoreKey -> ThreadStorePage()
         LikesKey -> LikesPage()
         OfflineThreadsKey -> OfflineThreadsPage()
+        DraftsKey -> DraftsPage()
         HotTopicListKey -> HotTopicListPage()
         is TopicKey -> TopicPage(key)
         is WebViewKey -> WebViewPage(key.initialUrl)
         is CaptchaKey -> CaptchaPage(key)
+        is NewThreadKey -> NewThreadPage(key)
         LoginKey -> LoginPage()
         SettingsKey -> SettingsPage()
         AccountManageKey -> AccountManagePage()
@@ -170,12 +178,12 @@ private fun KeyContent(key: Key) {
 /** Where [this] goes when two panes fit; null for pages that show over others. */
 internal val Key.paneRole: PaneRole?
     get() = when (this) {
-        MainKey, is ForumKey, is SearchKey, HistoryKey, ThreadStoreKey, LikesKey, OfflineThreadsKey, HotTopicListKey, is TopicKey,
+        MainKey, is ForumKey, is SearchKey, HistoryKey, ThreadStoreKey, LikesKey, OfflineThreadsKey, DraftsKey, HotTopicListKey, is TopicKey,
         is ForumSearchPostKey, SettingsKey, is NotificationsKey -> PaneRole.List
 
         // The reader takes the whole window, laying out its own contents beside the text when wide
         LoginKey, TranslucentThemeKey, is ReaderKey -> PaneRole.Full
-        is SubPostsSheetKey -> null
+        is SubPostsSheetKey, is ForumMemberSheetKey -> null
         else -> PaneRole.Detail
     }
 
@@ -188,10 +196,10 @@ private val Key.readsAtWidth: Boolean
 
 /** Whether [this] is done and left, as logging in or reporting a post, shown as a sheet on wide windows. */
 private val Key.isTask: Boolean
-    get() = this == LoginKey || (this is WebViewKey && task) || this is CaptchaKey
+    get() = this == LoginKey || (this is WebViewKey && task) || this is CaptchaKey || this is NewThreadKey
 
 private fun Key.metadata(): Map<String, Any> = when (presentation) {
-    Presentation.Sheet -> BottomSheetSceneStrategy.bottomSheet()
+    Presentation.Sheet -> BottomSheetSceneStrategy.bottomSheet(opensHalfway = this is ForumMemberSheetKey)
     Presentation.Page -> paneRole(checkNotNull(paneRole)) + if (isTask) FormSheetSceneStrategy.formSheet() else emptyMap()
 }
 
@@ -218,7 +226,8 @@ fun AppNavDisplay(
     // Room for a phone-sized sheet with the pages showing round it
     val roomy = wide && windowSizeClass.heightSizeClass != WindowHeightSizeClass.Compact
 
-    val tabs = rememberSaveable(saver = MainTabs.Saver) { MainTabs() }
+    val settings = rememberSettings()
+    val tabs = rememberSaveable(saver = MainTabs.Saver) { MainTabs(selected = settings[SettingKeys.StartTab]) }
     val notificationCountFlow = LocalNotificationCountFlow.current
     LaunchedEffect(notificationCountFlow) {
         notificationCountFlow.collect { tabs.messageCount = it }
@@ -233,28 +242,27 @@ fun AppNavDisplay(
             FramedSinglePaneSceneStrategy()
     }
 
-    val navigator = remember(backStack) { BackStackNavigator(backStack) }
+    val existingNavigator = LocalNavigator.current as? BackStackNavigator
+    val navigator = existingNavigator ?: remember(backStack) { BackStackNavigator(backStack) }
     SideEffect { navigator.twoPane = twoPane }
     val overlap = PageTransitions.rememberOverlap()
     val ids = backStack.map { (it as Page).id }
-    val previousIds = remember { mutableStateOf(ids) }
+    val previousIds = remember { NavigationStateRef(ids) }
     val railJump = remember { RailJump() }
     val change = remember(ids) {
-        val previous = previousIds.value
-        previousIds.value = ids
-        BackStackChange(before = previous.toSet(), after = ids.toSet(), jump = railJump.pending)
-            .also { railJump.pending = false }
+        BackStackChange(before = previousIds.value.toSet(), after = ids.toSet(), jump = railJump.pending)
     }
     val isPop = remember(ids) {
         change.before.size > ids.size && change.before.containsAll(ids)
     }
     // The window changing between one pane and two lays the same pages out again; that is not
     // a page opening, so it does not slide
-    val previousTwoPane = remember { mutableStateOf(twoPane) }
-    val relayout = remember(ids, twoPane) {
-        val changed = previousTwoPane.value != twoPane
+    val previousTwoPane = remember { NavigationStateRef(twoPane) }
+    val relayout = remember(ids, twoPane) { previousTwoPane.value != twoPane }
+    SideEffect {
+        previousIds.value = ids
         previousTwoPane.value = twoPane
-        changed
+        railJump.pending = false
     }
     CompositionLocalProvider(
         LocalMainTabs provides tabs,
@@ -336,7 +344,7 @@ fun AppNavDisplay(
                                     modifier = Modifier.fillMaxSize(),
                                     onShown = { shown ->
                                         coverShown = shown.any { chrome.covers(it) }
-                                        sheetShown = shown.any { isFormSheet(it) }
+                                        sheetShown = shown.any { isFormSheet(it) || isBottomSheet(it) }
                                     },
                                 ) { from, to, peek ->
                                     PageTransitions.between(from, to, overlap, relayout, peek, pageOrigins, chrome.takeIf { showRail })
@@ -365,6 +373,8 @@ private fun rememberListDetailState(): ListDetailStateHolder {
 }
 
 private class ListDetailStateHolder(val state: ListDetailState, val strategy: ListDetailSceneStrategy<NavKey>)
+
+private class NavigationStateRef<T>(var value: T)
 
 /** Set by the rail just before it clears the stack, so the panes switch across instead of stepping back. */
 private class RailJump {

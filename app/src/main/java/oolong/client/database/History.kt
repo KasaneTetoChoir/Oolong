@@ -16,7 +16,8 @@ import kotlinx.coroutines.flow.Flow
 /**
  * A visited thread or forum. [data] is the thread id or the forum name, depending on [type];
  * [count] is how many times it was visited, [timestamp] when it was last. [owner] is the uid of
- * the account it was visited as, empty when logged out; each account has its own history.
+ * the account it was visited as, empty when logged out; each account has its own history. [replies]
+ * is how many replies a thread had when last read, -1 when unknown.
  */
 @Entity(
     tableName = "history",
@@ -33,12 +34,16 @@ data class HistoryEntity(
     val extras: String? = null,
     val avatar: String? = null,
     val username: String? = null,
+    @ColumnInfo(defaultValue = "-1") val replies: Int = -1,
 ) {
     companion object {
         const val TYPE_FORUM = 1
         const val TYPE_THREAD = 2
     }
 }
+
+/** A visited thread, and how many replies it had when last read, -1 when unknown. */
+data class ReadThread(val threadId: Long, val replies: Int)
 
 @Dao
 interface HistoryDao {
@@ -53,6 +58,10 @@ interface HistoryDao {
     @Query("SELECT * FROM history WHERE owner = :owner AND type = :type ORDER BY timestamp DESC, count DESC")
     fun all(owner: String, type: Int): Flow<List<HistoryEntity>>
 
+    /** All the threads [owner] visited, followed as they change. */
+    @Query("SELECT CAST(data AS INTEGER) AS threadId, replies FROM history WHERE owner = :owner AND type = ${HistoryEntity.TYPE_THREAD}")
+    fun readThreads(owner: String): Flow<List<ReadThread>>
+
     @Query("SELECT * FROM history WHERE owner = :owner AND type = :type AND data = :data")
     suspend fun find(owner: String, type: Int, data: String): HistoryEntity?
 
@@ -61,9 +70,9 @@ interface HistoryDao {
 
     @Query(
         """UPDATE history SET title = :title, extras = :extras, avatar = :avatar, username = :username,
-        timestamp = :timestamp, count = count + 1 WHERE id = :id"""
+        replies = MAX(replies, :replies), timestamp = :timestamp, count = count + 1 WHERE id = :id"""
     )
-    suspend fun revisit(id: Long, title: String, extras: String?, avatar: String?, username: String?, timestamp: Long)
+    suspend fun revisit(id: Long, title: String, extras: String?, avatar: String?, username: String?, replies: Int, timestamp: Long)
 
     /** Records a visit at [timestamp] for the entry's owner: a new entry, or one more visit to the existing one. */
     @Transaction
@@ -72,7 +81,7 @@ interface HistoryDao {
         if (existing == null) {
             insert(history.copy(id = 0, timestamp = timestamp, count = 1))
         } else {
-            revisit(existing.id, history.title, history.extras, history.avatar, history.username, timestamp)
+            revisit(existing.id, history.title, history.extras, history.avatar, history.username, history.replies, timestamp)
         }
     }
 

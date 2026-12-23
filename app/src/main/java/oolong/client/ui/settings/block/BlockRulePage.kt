@@ -5,6 +5,7 @@ import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,11 +26,17 @@ import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -42,6 +49,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.LinkAnnotation
@@ -66,6 +74,7 @@ import oolong.client.R
 import oolong.client.model.BlockRule
 import oolong.client.model.BlockRule.Condition
 import oolong.client.model.FlatCondition
+import oolong.client.model.alternativeKind
 import oolong.client.model.flat
 import oolong.client.navigation.BlockRuleKey
 import oolong.client.navigation.LocalNavigator
@@ -267,6 +276,7 @@ private fun ConditionRow(test: FlatCondition.Test, onChange: (FlatCondition.Test
     Column {
         ConditionRowLayout(
             valueFills = op.typed || field == ConditionField.Length,
+            ownLine = test.alternatives.isNotEmpty(),
             field = {
                 Pick(text = fieldName(field)) { anchor -> menus?.show(items = fieldItems, anchor = anchor) }
             },
@@ -281,7 +291,11 @@ private fun ConditionRow(test: FlatCondition.Test, onChange: (FlatCondition.Test
                                     label = label,
                                     startsGroup = group > 0 && i == 0,
                                     selected = choice == op && negated == test.negated,
-                                ) { onChange(FlatCondition.Test(condition.withOp(choice), negated)) }
+                                ) {
+                                    val values = test.values.map { it.withOp(choice) }
+                                    // Alternatives stay where the new judgement takes them, as words and names do but patterns don't
+                                    onChange(FlatCondition.Test(values.first(), negated, if (values.first().alternativeKind != null) values.drop(1) else emptyList()))
+                                }
                             }
                         },
                         anchor = anchor,
@@ -290,13 +304,7 @@ private fun ConditionRow(test: FlatCondition.Test, onChange: (FlatCondition.Test
             },
             value = when {
                 op.typed -> {
-                    {
-                        ValueInput(
-                            value = condition.typedValue,
-                            hint = stringResource(id = hintOf(condition)),
-                            regex = op == ConditionOp.Matches,
-                        ) { onChange(test.copy(condition = condition.withTypedValue(it))) }
-                    }
+                    { ValueList(test, hint = stringResource(id = hintOf(condition)), regex = op == ConditionOp.Matches, onChange = onChange) }
                 }
 
                 condition is Condition.LevelBelow -> {
@@ -358,11 +366,13 @@ private fun ConditionRow(test: FlatCondition.Test, onChange: (FlatCondition.Test
 
 /**
  * A condition row: [field] and [op] first, [remove] at the end, and the [value] between them. A
- * value that [valueFills] the room left takes a line of its own when that room is too narrow.
+ * value that [valueFills] the room left takes a line of its own when that room is too narrow, or
+ * always with [ownLine].
  */
 @Composable
 private fun ConditionRowLayout(
     valueFills: Boolean,
+    ownLine: Boolean,
     field: @Composable () -> Unit,
     op: @Composable () -> Unit,
     value: (@Composable () -> Unit)?,
@@ -385,7 +395,7 @@ private fun ConditionRowLayout(
         val room = width - left - removePlaceable.width - gap * 2
         val valueMeasurable = values.firstOrNull()
         val inline = valueMeasurable == null ||
-            if (valueFills) room >= MinValueWidth.roundToPx() else valueMeasurable.maxIntrinsicWidth(loose.maxHeight) <= room
+            if (ownLine) false else if (valueFills) room >= MinValueWidth.roundToPx() else valueMeasurable.maxIntrinsicWidth(loose.maxHeight) <= room
         val valuePlaceable = valueMeasurable?.measure(
             when {
                 !inline -> Constraints.fixedWidth(width)
@@ -440,18 +450,115 @@ private fun Pick(text: String, color: Color = ExtendedTheme.colors.text, onClick
 
 /** A value typed in, on the page's own colour; a pattern sits between slashes. */
 @Composable
-private fun ValueInput(value: String, hint: String, regex: Boolean, onChange: (String) -> Unit) {
+private fun ValueInput(
+    value: String,
+    hint: String,
+    regex: Boolean,
+    modifier: Modifier = Modifier,
+    fieldModifier: Modifier = Modifier,
+    alternative: Boolean = false,
+    trailing: (@Composable () -> Unit)? = null,
+    onChange: (String) -> Unit,
+) {
     val colors = ExtendedTheme.colors
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+        modifier = modifier
             .heightIn(min = 36.dp)
             .background(colors.background, Corners.sm)
-            .padding(horizontal = 10.dp),
+            .padding(start = 10.dp, end = if (trailing != null) 4.dp else 10.dp),
     ) {
+        // Every value after the first is another way to match, said inside its field so all line up
+        if (alternative) {
+            Text(
+                text = stringResource(id = R.string.rule_value_or).trim(),
+                style = TextStyles.bodyCompact,
+                color = colors.textSecondary,
+                modifier = Modifier.padding(end = Spacing.xxs),
+            )
+        }
         if (regex) Slash()
-        TextInput(value = value, hint = hint, monospace = regex, modifier = Modifier.weight(1f), onChange = onChange)
+        TextInput(value = value, hint = hint, monospace = regex, modifier = Modifier.weight(1f), fieldModifier = fieldModifier, onChange = onChange)
         if (regex) Slash()
+        trailing?.invoke()
+    }
+}
+
+/**
+ * A row's values, one field each, any of which matches: the first, then its alternatives. The
+ * field being typed in offers another value once it has one; an alternative left empty goes when
+ * typing moves on from it.
+ */
+@Composable
+private fun ValueList(test: FlatCondition.Test, hint: String, regex: Boolean, onChange: (FlatCondition.Test) -> Unit) {
+    val values = test.values
+    val current by rememberUpdatedState(test)
+    val canAdd = !regex && test.condition.alternativeKind != null
+    var focused by remember { mutableIntStateOf(-1) }
+    // The field just added, to be typed in at once
+    var toFocus by remember { mutableIntStateOf(-1) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        values.forEachIndexed { index, value ->
+            val requester = remember { FocusRequester() }
+            LaunchedEffect(toFocus) {
+                if (toFocus == index) {
+                    requester.requestFocus()
+                    toFocus = -1
+                }
+            }
+            val text = value.typedValue
+            ValueInput(
+                value = text,
+                hint = if (index == 0) hint else "",
+                regex = regex,
+                alternative = index > 0,
+                fieldModifier = Modifier
+                    .focusRequester(requester)
+                    .onFocusChanged { state ->
+                        if (state.isFocused) {
+                            focused = index
+                        } else if (focused == index) {
+                            focused = -1
+                            val now = current.values
+                            if (index > 0 && index < now.size && now[index].typedValue.isBlank()) {
+                                onChange(current.withValues(now.filterIndexed { i, _ -> i != index }))
+                            }
+                        }
+                    },
+                trailing = if (canAdd && focused == index && text.isNotBlank()) {
+                    {
+                        AddAlternative {
+                            val now = current.values
+                            onChange(current.withValues(now + now.last().withTypedValue("")))
+                            toFocus = now.size
+                        }
+                    }
+                } else {
+                    null
+                },
+            ) { typed -> onChange(current.withValues(current.values.mapIndexed { i, old -> if (i == index) old.withTypedValue(typed) else old })) }
+        }
+    }
+}
+
+/** Adds another value to a row, any of which matches. */
+@Composable
+private fun AddAlternative(onClick: () -> Unit) {
+    val colors = ExtendedTheme.colors
+    val press = remember { MutableInteractionSource() }
+    val description = stringResource(id = R.string.rule_add_alternative_description)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .pressScale(press)
+            .clip(Corners.full)
+            .background(colors.chip)
+            .clickable(interactionSource = press, indication = PressFeedback.overlay(Corners.full), onClick = onClick)
+            .semantics { contentDescription = description }
+            .padding(start = 6.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+    ) {
+        Icon(Symbols.Add, contentDescription = null, tint = colors.text, modifier = Modifier.size(16.dp))
+        Text(text = stringResource(id = R.string.rule_add_alternative), style = TextStyles.footnote, color = colors.text)
     }
 }
 
@@ -607,6 +714,7 @@ private fun TextInput(
     hint: String,
     modifier: Modifier = Modifier,
     monospace: Boolean = false,
+    fieldModifier: Modifier = Modifier,
     onChange: (String) -> Unit,
 ) {
     val colors = ExtendedTheme.colors
@@ -619,7 +727,7 @@ private fun TextInput(
             singleLine = true,
             textStyle = style,
             cursorBrush = SolidColor(colors.accent),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = fieldModifier.fillMaxWidth(),
         )
     }
 }

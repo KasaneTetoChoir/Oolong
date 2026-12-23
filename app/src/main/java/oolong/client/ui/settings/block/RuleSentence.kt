@@ -60,6 +60,15 @@ fun ruleSentence(rule: BlockRule, now: Long, full: Boolean = false): List<Senten
 @Composable
 fun conditionSentence(condition: Condition, nested: Boolean = false): List<SentenceRun> = buildList {
     when (condition) {
+        is Condition.AnyOf if condition.alternativeRow != null -> condition.alternativeRow!!.let { row ->
+            addAll(testSentence(row.condition, negated = false, alternatives = row.alternatives))
+        }
+
+        is Condition.Not if (condition.condition as? Condition.AnyOf)?.alternativeRow != null ->
+            (condition.condition as Condition.AnyOf).alternativeRow!!.let { row ->
+                addAll(testSentence(row.condition, negated = true, alternatives = row.alternatives))
+            }
+
         is Condition.AllOf, is Condition.AnyOf -> {
             val parts = if (condition is Condition.AllOf) condition.conditions else (condition as Condition.AnyOf).conditions
             val join = stringResource(if (condition is Condition.AllOf) R.string.rule_and else R.string.rule_or)
@@ -82,9 +91,12 @@ fun conditionSentence(condition: Condition, nested: Boolean = false): List<Sente
     }
 }
 
-/** One test in words, its value marked, such as "标题不含有「剧透」". */
+/**
+ * One test in words, its value marked, such as "标题不含有「剧透」"; with [alternatives], their
+ * values follow its own, joined by 或, as in "吧名含有「起点」或「yy小说」".
+ */
 @Composable
-fun testSentence(test: Condition, negated: Boolean): List<SentenceRun> {
+fun testSentence(test: Condition, negated: Boolean, alternatives: List<Condition> = emptyList()): List<SentenceRun> {
     fun value(text: String) = SentenceRun(text, RulePart.Value)
 
     // A value not typed yet reads as an ellipsis between its marks
@@ -92,23 +104,42 @@ fun testSentence(test: Condition, negated: Boolean): List<SentenceRun> {
     fun plain(text: String) = SentenceRun(text)
     val quote = stringResource(R.string.rule_quoted)
     fun quoted(text: String) = value(quote.format(typed(text)))
+    val or = stringResource(R.string.rule_value_or)
+    val and = stringResource(R.string.rule_word_and)
+    val forum = stringResource(R.string.rule_forum)
 
-    // A template's words around its value, which alone is marked
-    fun around(template: String, text: String): List<SentenceRun> {
+    // The test's value and its alternatives' values, joined by or
+    fun values(each: (Condition) -> List<SentenceRun>): List<SentenceRun> = (listOf(test) + alternatives).flatMapIndexed { index, condition ->
+        (if (index > 0) listOf(plain(or)) else emptyList()) + each(condition)
+    }
+
+    // Words that must all be there, each quoted, joined by and
+    fun words(pattern: Pattern): List<SentenceRun> = when (pattern) {
+        is Pattern.Words -> pattern.words.filter { it.isNotBlank() }.ifEmpty { listOf("") }
+            .flatMapIndexed { index, word -> (if (index > 0) listOf(plain(and)) else emptyList()) + quoted(word) }
+        is Pattern.Regex -> listOf(value("/${typed(pattern.pattern)}/"))
+    }
+
+    fun Condition.pattern(): Pattern? = when (this) {
+        is Condition.Text -> pattern
+        is Condition.AuthorName -> pattern
+        is Condition.ForumName -> pattern
+        else -> null
+    }
+
+    // A template's words around its values, which alone are marked
+    fun around(template: String, inner: List<SentenceRun>): List<SentenceRun> {
         val at = template.indexOf("%1\$s")
-        return listOf(plain(template.take(at)), value(text), plain(template.drop(at + 4))).filter { it.text.isNotEmpty() }
+        return (listOf(plain(template.take(at))) + inner + plain(template.drop(at + 4))).filter { it.text.isNotEmpty() }
     }
 
     @Composable
-    fun pattern(subject: String, pattern: Pattern): List<SentenceRun> = when (pattern) {
-        is Pattern.Words -> listOf(
-            plain(subject + stringResource(if (negated) R.string.rule_not_containing else R.string.rule_containing)),
-            quoted(pattern.words.joinToString(" ")),
-        )
-        is Pattern.Regex -> listOf(
-            plain(subject + stringResource(if (negated) R.string.rule_not_matching else R.string.rule_matching)),
-            value("/${typed(pattern.pattern)}/"),
-        )
+    fun pattern(subject: String, pattern: Pattern): List<SentenceRun> {
+        val verb = when (pattern) {
+            is Pattern.Words -> if (negated) R.string.rule_not_containing else R.string.rule_containing
+            is Pattern.Regex -> if (negated) R.string.rule_not_matching else R.string.rule_matching
+        }
+        return listOf(plain(subject + stringResource(verb))) + values { words(it.pattern() ?: pattern) }
     }
     return when (test) {
         is Condition.Text -> pattern(
@@ -121,9 +152,9 @@ fun testSentence(test: Condition, negated: Boolean): List<SentenceRun> {
         )
 
         is Condition.User -> if (negated) {
-            listOf(plain(stringResource(R.string.rule_author_is_not)), quoted(test.shownName))
+            listOf(plain(stringResource(R.string.rule_author_is_not))) + values { listOf(quoted((it as Condition.User).shownName)) }
         } else {
-            listOf(plain(stringResource(R.string.rule_user)), value(typed(test.shownName)))
+            listOf(plain(stringResource(R.string.rule_user))) + values { listOf(value(typed((it as Condition.User).shownName))) }
         }
 
         is Condition.AuthorName -> pattern(stringResource(R.string.rule_author_name), test.pattern)
@@ -133,10 +164,11 @@ fun testSentence(test: Condition, negated: Boolean): List<SentenceRun> {
         )
 
         Condition.ThreadAuthor -> listOf(plain(stringResource(if (negated) R.string.rule_not_thread_author else R.string.rule_thread_author)))
-        is Condition.Ip -> listOf(plain(stringResource(if (negated) R.string.rule_ip_is_not else R.string.rule_ip_is)), quoted(test.region))
+        is Condition.Ip -> listOf(plain(stringResource(if (negated) R.string.rule_ip_is_not else R.string.rule_ip_is))) +
+            values { listOf(quoted((it as Condition.Ip).region)) }
         is Condition.Forum -> around(
             stringResource(if (negated) R.string.rule_not_in_forum else R.string.rule_in_forum),
-            stringResource(R.string.rule_forum, typed(test.name.removeSuffix("吧"))),
+            values { listOf(value(forum.format(typed((it as Condition.Forum).name.removeSuffix("吧"))))) },
         )
 
         is Condition.ForumName -> pattern(stringResource(R.string.rule_forum_name), test.pattern)
@@ -195,3 +227,6 @@ private fun String.midSentence(): String {
 }
 
 const val DayMillis = 24 * 60 * 60 * 1000L
+
+/** [this] as one row's test and its alternatives, when it joins tests of one kind by or. */
+private val Condition.AnyOf.alternativeRow get() = Condition.AllOf(listOf(this)).flat()?.tests?.single()?.takeIf { it.alternatives.isNotEmpty() }

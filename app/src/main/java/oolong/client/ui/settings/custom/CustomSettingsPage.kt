@@ -103,6 +103,12 @@ val CustomSettings = settingsPage(R.string.title_settings_custom, CustomSettings
         )
         switch(SettingKeys.ReduceMotion, R.string.title_settings_reduce_motion)
         switch(SettingKeys.MainTabSwipe, R.string.title_settings_main_tab_swipe)
+        // The classic bar never folds
+        switch(
+            SettingKeys.NavBarFolds,
+            R.string.title_settings_nav_bar_folds,
+            shown = { stored(SettingKeys.ChromeStyle) == ChromeStyle.Floating.name },
+        )
     }
 }
 

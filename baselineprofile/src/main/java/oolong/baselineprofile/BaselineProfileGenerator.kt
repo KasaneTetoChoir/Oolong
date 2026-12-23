@@ -28,7 +28,13 @@ class BaselineProfileGenerator {
     val rule = BaselineProfileRule()
 
     @Test
-    fun generate() = rule.collect(packageName = TARGET_PACKAGE, includeInStartupProfile = true) {
+    fun startup() = rule.collect(packageName = TARGET_PACKAGE, includeInStartupProfile = true) {
+        pressHome()
+        startActivityAndWait()
+    }
+
+    @Test
+    fun generate() = rule.collect(packageName = TARGET_PACKAGE, includeInStartupProfile = false) {
         pressHome()
         startActivityAndWait()
         // The first launch shows the landing page

@@ -24,12 +24,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -46,7 +48,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -59,8 +63,10 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
@@ -89,16 +95,19 @@ import coil3.memory.MemoryCache
 import coil3.request.ImageRequest
 import com.github.panpf.zoomimage.CoilZoomAsyncImage
 import com.github.panpf.zoomimage.CoilZoomState
+import com.github.panpf.zoomimage.compose.zoom.ZoomableState
 import com.github.panpf.zoomimage.compose.zoom.mouseZoom
 import com.github.panpf.zoomimage.rememberCoilZoomState
 import com.github.panpf.zoomimage.util.IntSizeCompat
 import com.github.panpf.zoomimage.zoom.Edge
-import com.github.panpf.zoomimage.zoom.ReadMode
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.launch
 import oolong.client.R
 import oolong.client.media.ImageUtil
@@ -112,6 +121,7 @@ import oolong.client.ui.components.nightImageDim
 import oolong.client.ui.designsystem.ContextMenuItem
 import oolong.client.ui.designsystem.IconButton
 import oolong.client.ui.designsystem.MediaGlassActions
+import oolong.client.ui.designsystem.MediaGlassIconButton
 import oolong.client.ui.designsystem.MediaGlassPill
 import oolong.client.ui.designsystem.ProvideMediaGlass
 import oolong.client.ui.designsystem.ThresholdHaptics
@@ -134,14 +144,17 @@ import oolong.core.designsystem.theme.SmoothCornerShape
 import java.io.File
 import java.util.UUID
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 private enum class Phase { Opening, Open, Closing }
 
 /**
  * The pictures of [opening], over the whole window. The picture grows out of its thumbnail, pages
- * sideways through the thread's pictures, and closes on a tap, the back button or a drag down,
- * shrinking back into the thumbnail of the picture showing when there is one on screen.
+ * sideways through the thread's pictures, and closes on the back button or a drag down,
+ * shrinking back into the thumbnail of the picture showing when there is one on screen. A tap
+ * hides what lies over the picture, or brings it back; pictures turned to stay as clear.
  */
 @Composable
 internal fun PhotoViewerOverlay(viewer: PhotoViewer, opening: PhotoOpening, origin: Offset) {
@@ -164,13 +177,20 @@ internal fun PhotoViewerOverlay(viewer: PhotoViewer, opening: PhotoOpening, orig
         val from = remember { opening.from?.translate(-origin) }
         val aspect = opening.aspect.takeIf { it > 0f } ?: from?.let { it.height / it.width } ?: 0f
         val readWidth = with(density) { MaxReadingWidth.toPx() }
+        val tall = remember(density) { TallPictures(density) }
 
         // 0 at the thumbnail, 1 open; closing runs it back to 0
         val progress = remember { Animatable(0f) }
         var phase by remember { mutableStateOf(Phase.Opening) }
         // The picture flies between the thumbnail's side (near; null to fade in place) and the viewer's (far)
         var near by remember { mutableStateOf(from?.takeUnless { reduced }) }
-        var far by remember { mutableStateOf(shownRect(container, aspect, readWidth)) }
+        var far by remember {
+            val shown = shownRect(container, aspect, readWidth, tall)
+            // Looked at part way down already, it opens there: what flies is the part that shows
+            mutableStateOf(if (opening.share > 0f) shown.copy(bottom = minOf(shown.bottom, container.height)) else shown)
+        }
+        // How much of the picture is above what flies of it
+        var flyingShare by remember { mutableStateOf(opening.share) }
         var flying by remember {
             mutableStateOf(openedItem?.let { request(context, it.originUrl, opening.thumbnail) })
         }
@@ -202,10 +222,39 @@ internal fun PhotoViewerOverlay(viewer: PhotoViewer, opening: PhotoOpening, orig
         val hdrPictures = remember { mutableStateMapOf<String, Boolean>() }
         FullColorWindow(hdr = current?.let { hdrPictures[it.picId] } == true)
         val currentZoom = zoomStates[pagerState.currentPage]
+        // What hides the controls over the picture; null while they show
+        var hidden by remember { mutableStateOf<HiddenBy?>(null) }
+        val zoomedIn = !currentZoom.atRest(edge = false)
+        LaunchedEffect(zoomedIn) {
+            if (zoomedIn && hidden == null) hidden = HiddenBy.Zoom
+            if (!zoomedIn && hidden == HiddenBy.Zoom) hidden = null
+        }
+        // Read down, a tall picture has the window to itself; going back up brings them again
+        LaunchedEffect(currentZoom) {
+            if (hidden == HiddenBy.Reading) hidden = null
+            val zoomable = currentZoom?.zoomable ?: return@LaunchedEffect
+            val distance = with(density) { ReadingHideDistance.toPx() }
+            var turn = 0f
+            var last = Float.NaN
+            snapshotFlow { zoomable.contentDisplayRectF.takeIf { zoomable.readsDown() } }.collect { rect ->
+                val top = rect?.top
+                if (top == null || last.isNaN()) {
+                    last = top ?: Float.NaN
+                    turn = last
+                    return@collect
+                }
+                // Measured from where it last turned round
+                if (top < last) turn = maxOf(turn, last) else if (top > last) turn = minOf(turn, last)
+                last = top
+                if (turn - top > distance && hidden == null) hidden = HiddenBy.Reading
+                if ((top - turn > distance || top > -1f) && hidden == HiddenBy.Reading) hidden = null
+            }
+        }
 
         LaunchedEffect(Unit) {
             progress.animateTo(1f, Motion.present(Motion.ProgressThreshold))
             phase = Phase.Open
+            viewer.settled = true
         }
         // Text is picked from the picture shown only
         LaunchedEffect(pagerState.currentPage) { text.stop() }
@@ -236,7 +285,8 @@ internal fun PhotoViewerOverlay(viewer: PhotoViewer, opening: PhotoOpening, orig
             val picId = picture?.picId ?: openedItem?.picId
             val shown = currentZoom?.displayIn(container)?.takeIf { !it.isEmpty } ?: far
             far = shown.dragged(drag, dragScale, container)
-            near = picId?.let { viewer.thumbnails[it] }?.takeIf { it.visible && !reduced }?.bounds?.translate(-origin)
+            flyingShare = 0f
+            near = picId?.let { viewer.thumbnail(it) }?.takeIf { it.visible && !reduced }?.bounds?.translate(-origin)
             val placeholder = picId?.let { loadedKeys[it] } ?: opening.thumbnail.takeIf { picId == openedItem?.picId }
             flying = (picture?.originUrl ?: openedItem?.originUrl)?.let { request(context, it, placeholder) }
             flyingCrops = true
@@ -343,18 +393,44 @@ internal fun PhotoViewerOverlay(viewer: PhotoViewer, opening: PhotoOpening, orig
                                 }
                             }
                         }
-                    },
+                    }
+                    .dragPaging(
+                        pagerState,
+                        enabled = { type, total ->
+                            val zoom = zoomStates[pagerState.currentPage]
+                            when {
+                                phase != Phase.Open || text.active -> false
+                                type == PointerType.Mouse -> zoom.atRest(edge = false)
+                                // A zoomed picture turns the page only from the edge it is already at,
+                                // dragged plainly sideways past it; any other drag moves the picture
+                                else -> !zoom.atRest(edge = false) && zoom.pastHorizontalEdge(total)
+                            }
+                        },
+                    ),
             ) {
                 HorizontalPager(
                     state = pagerState,
-                    userScrollEnabled = !text.active,
+                    // Zoomed in, the picture takes every drag, so moving it about never turns the page
+                    userScrollEnabled = !text.active && currentZoom.atRest(edge = false),
                     pageSpacing = 16.dp,
                     key = { page -> pageKeys.getOrNull(page) ?: page },
                     modifier = Modifier.fillMaxSize(),
                 ) { page ->
                     val picture = pagedPictures.getOrNull(page) ?: return@HorizontalPager
                     val zoomState = rememberCoilZoomState()
-                    LaunchedEffect(zoomState) { zoomState.zoomable.setReadMode(TallReadMode) }
+                    LaunchedEffect(zoomState) {
+                        zoomState.zoomable.setReadMode(tall.readMode)
+                        zoomState.zoomable.setKeepTransformWhenSameAspectRatioContentSizeChanged(true)
+                    }
+                    if (opening.share > 0f && picture.picId == openedItem?.picId) {
+                        LaunchedEffect(zoomState) {
+                            // From where it was looked at before; once more should the original,
+                            // arriving, put it back at its top
+                            snapshotFlow { zoomState.zoomable.contentSize }.filter { it.width > 0 && it.height > 0 }.take(2).collect {
+                                if (zoomState.zoomable.readShare == 0f) zoomState.zoomable.readFrom(opening.share)
+                            }
+                        }
+                    }
                     DisposableEffect(page, zoomState) {
                         zoomStates[page] = zoomState
                         onDispose { if (zoomStates[page] === zoomState) zoomStates.remove(page) }
@@ -364,17 +440,18 @@ internal fun PhotoViewerOverlay(viewer: PhotoViewer, opening: PhotoOpening, orig
                         placeholder = loadedKeys[picture.picId]
                             ?: opening.thumbnail.takeIf { picture.picId == openedItem?.picId },
                         zoomState = zoomState,
+                        tall = tall,
                         onLoaded = { key, hdr ->
                             loadedKeys[picture.picId] = key
                             hdrPictures[picture.picId] = hdr
                         },
                         onTap = { at ->
                             val share = zoomState.zoomable.contentDisplayRectF.let { shareOf(it, at) }
-                            // Picking text, a tap picks a line or leaves; otherwise it closes
+                            // Picking text, a tap picks a line or leaves; otherwise it clears the picture
                             if (text.url == picture.originUrl) {
                                 if (share == null || !text.selectLineAt(share)) text.stop()
                             } else if (!text.active) {
-                                onClose(Velocity.Zero)
+                                hidden = if (hidden == null) HiddenBy.Tap else null
                             }
                         },
                         onLongPress = { at ->
@@ -416,6 +493,7 @@ internal fun PhotoViewerOverlay(viewer: PhotoViewer, opening: PhotoOpening, orig
                         model = request,
                         contentDescription = null,
                         contentScale = if (flyingCrops) ContentScale.Crop else ContentScale.Fit,
+                        alignment = if (flyingShare > 0f) BiasAlignment(0f, cropBias(rect, aspect, flyingShare)) else Alignment.Center,
                         colorFilter = dimFilter(nightDim * (1f - p.coerceIn(0f, 1f))),
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -424,8 +502,8 @@ internal fun PhotoViewerOverlay(viewer: PhotoViewer, opening: PhotoOpening, orig
         }
 
         val chrome by animateFloatAsState(
-            targetValue = if (phase == Phase.Open && !dragging && !text.active && currentZoom.atRest(edge = false)) 1f else 0f,
-            animationSpec = if (phase == Phase.Open && !dragging) Motion.fadeIn() else Motion.fadeOut(),
+            targetValue = if (phase == Phase.Open && !dragging && !text.active && hidden == null) 1f else 0f,
+            animationSpec = if (phase == Phase.Open && !dragging && hidden == null) Motion.fadeIn() else Motion.fadeOut(),
             label = "chrome",
         )
         val editor = LocalImageEditor.current
@@ -439,6 +517,7 @@ internal fun PhotoViewerOverlay(viewer: PhotoViewer, opening: PhotoOpening, orig
                 total = state.totalAmount,
                 floor = postId?.let { floors?.floorOf(it) },
                 hasFloor = floors != null && postId != null,
+                onClose = { close() },
                 // The thread scrolls to the floor under the viewer, which then closes back into it;
                 // a thread opened at it is a page of its own, which the viewer leaves at once
                 onFloor = {
@@ -470,7 +549,7 @@ internal fun PhotoViewerOverlay(viewer: PhotoViewer, opening: PhotoOpening, orig
                     // Out of the picture as shown; back into it only if nothing was saved, for the
                     // viewer still shows the original, the edit going to the gallery instead
                     val place = current.takeIf { it.width > 0 && it.height > 0 }
-                        ?.let { EditorPlace(shownRect(container, it.height.toFloat() / it.width, readWidth).translate(origin)) }
+                        ?.let { EditorPlace(shownRect(container, it.height.toFloat() / it.width, readWidth, tall).translate(origin)) }
                     editor?.open(EditRequest(current.originUrl.toUri(), output), from = { place }, back = { written -> place.takeUnless { written } }) { written ->
                         if (written) ImageUtil.saveToGallery(context, output)
                     }
@@ -494,6 +573,7 @@ private fun Photo(
     picture: ThreadPicture,
     placeholder: MemoryCache.Key?,
     zoomState: CoilZoomState,
+    tall: TallPictures,
     onLoaded: (key: MemoryCache.Key, hdr: Boolean) -> Unit,
     onTap: (Offset) -> Unit,
     onLongPress: (Offset) -> Unit,
@@ -537,7 +617,7 @@ private fun Photo(
             else -> 0f
         }
         val container = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
-        val column = readColumn(container, aspect, with(LocalDensity.current) { MaxReadingWidth.toPx() })
+        val column = readColumn(container, aspect, with(LocalDensity.current) { MaxReadingWidth.toPx() }, tall)
         CoilZoomAsyncImage(
             model = request,
             contentDescription = null,
@@ -604,6 +684,7 @@ private fun PhotoChrome(
     floor: Int?,
     /** Whether the picture's floor can be gone to, known or not; tapped, it goes there. */
     hasFloor: Boolean,
+    onClose: () -> Unit,
     onFloor: () -> Unit,
     onShare: () -> Unit,
     onSave: () -> Unit,
@@ -613,12 +694,24 @@ private fun PhotoChrome(
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier.fillMaxSize()) {
+        MediaGlassIconButton(
+            icon = Symbols.Close,
+            description = stringResource(id = R.string.btn_close),
+            onClick = onClose,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .statusBarsPadding()
+                .padding(start = 16.dp, top = 8.dp),
+        )
         if (total > 1) {
             MediaGlassPill(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(top = 8.dp),
+                    // In the middle of the close button's height
+                    .padding(top = 8.dp)
+                    .height(44.dp)
+                    .wrapContentHeight(),
             ) {
                 Text(
                     text = "${picture.overallIndex} / $total",
@@ -728,13 +821,80 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
-/** Whether the picture shows whole and unzoomed, so a drag down may close it. */
+/** What hid the controls over the picture, and so what brings them back besides a tap. */
+private enum class HiddenBy { Tap, Zoom, Reading }
+
+/** How far a tall picture is read down before the controls give way, and back up before they return. */
+private val ReadingHideDistance = 24.dp
+
+/** Whether the picture is one read down, as wide as where it shows. */
+private fun ZoomableState.readsDown(): Boolean =
+    readMode?.accept(IntSizeCompat(contentSize.width, contentSize.height), IntSizeCompat(containerSize.width, containerSize.height)) == true
+
+/** Whether the picture shows as it opened, unzoomed, so a drag down may close it. */
 private fun CoilZoomState?.atRest(edge: Boolean = true): Boolean {
     val zoomable = this?.zoomable ?: return true
-    if (zoomable.userTransform.scaleX > 1.01f) return false
+    // One read down opens as wide as the window, which the zoom counts as zoomed in
+    val width = if (zoomable.readsDown()) zoomable.containerSize.width.toFloat() else zoomable.contentBaseDisplayRectF.width
+    if (width > 0f && zoomable.contentDisplayRectF.width > width * 1.01f) return false
     // A long picture scrolled down drags back up first
     return !edge || zoomable.scrollEdge.vertical.let { it == Edge.START || it == Edge.BOTH }
 }
+
+/** Whether a zoomed picture is at the edge that a drag of [total] would go past, and the drag is plainly sideways. */
+private fun CoilZoomState?.pastHorizontalEdge(total: Offset): Boolean {
+    val edge = this?.zoomable?.scrollEdge?.horizontal ?: return false
+    if (abs(total.x) < 2 * abs(total.y)) return false
+    return if (total.x > 0) edge == Edge.START || edge == Edge.BOTH else edge == Edge.END || edge == Edge.BOTH
+}
+
+/**
+ * Turns [pager]'s pages by a drag the pager itself doesn't take: a mouse's, which it leaves to the
+ * wheel, and a finger's over a zoomed picture. [enabled] is asked with the pointer's type and how
+ * far it has gone once past the slop; when it says not, the drag is left to the picture.
+ */
+private fun Modifier.dragPaging(pager: PagerState, enabled: (PointerType, Offset) -> Boolean): Modifier = pointerInput(pager) {
+    coroutineScope {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val slop = viewConfiguration.touchSlop
+            val tracker = VelocityTracker()
+            var total = Offset.Zero
+            var active = false
+            while (true) {
+                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) break
+                // The picture under a finger takes its drags first; what the pager would have had is read all the same
+                val delta = change.positionChangeIgnoreConsumed()
+                if (!active) {
+                    total += delta
+                    if (abs(total.x) > slop || abs(total.y) > slop) {
+                        if (abs(total.x) > abs(total.y) && enabled(down.type, total)) active = true else return@awaitEachGesture
+                    }
+                    if (!active) continue
+                }
+                if (active) {
+                    change.consume()
+                    pager.dispatchRawDelta(-delta.x)
+                    tracker.addPosition(change.uptimeMillis, change.position)
+                }
+            }
+            if (!active) return@awaitEachGesture
+            val velocity = tracker.calculateVelocity().x
+            val position = pager.currentPage + pager.currentPageOffsetFraction
+            val fast = MouseFlingVelocity.toPx()
+            val target = when {
+                velocity < -fast -> floor(position).toInt() + 1
+                velocity > fast -> ceil(position).toInt() - 1
+                else -> position.roundToInt()
+            }.coerceIn(0, (pager.pageCount - 1).coerceAtLeast(0))
+            launch { pager.animateScrollToPage(target) }
+        }
+    }
+}
+
+/** How fast a paging drag let go turns to the next page however little of it shows. */
+private val MouseFlingVelocity = 400.dp
 
 private suspend fun release(from: Offset, to: Offset, velocity: Offset = Offset.Zero, onFrame: (Offset) -> Unit) {
     Animatable(from, Offset.VectorConverter).animateTo(to, Motion.settle(), initialVelocity = velocity) {
@@ -761,23 +921,15 @@ internal fun share(context: Context, url: String) {
 private val DragDismissDistance = 96.dp
 
 /**
- * Pictures tall enough to be read down open filling the width from the top. Wide ones open whole,
- * however wide: a strip filling the height would show only its start, and they are mostly seen at
- * a glance.
- */
-
-private val TallReadMode = ReadMode.Default.copy(sizeType = ReadMode.SIZE_TYPE_VERTICAL)
-
-/**
  * Where a picture of height over width [aspect] shows when open: whole and centred, or, when it
  * is long enough to be read down, filling the width from the top.
  */
-private fun shownRect(container: Size, aspect: Float, readWidth: Float): Rect {
+private fun shownRect(container: Size, aspect: Float, readWidth: Float, tall: TallPictures): Rect {
     if (aspect <= 0f || container.width <= 0f || container.height <= 0f) return Rect(Offset.Zero, container)
     val containerAspect = container.height / container.width
-    val column = readColumn(container, aspect, readWidth)
+    val column = readColumn(container, aspect, readWidth, tall)
     return when {
-        column < container.width || isLong(Size(column, container.height), aspect) -> {
+        column < container.width || tall.readsDown(Size(column, container.height), aspect) -> {
             val left = (container.width - column) / 2
             Rect(left, 0f, left + column, column * aspect)
         }
@@ -793,19 +945,13 @@ private fun shownRect(container: Size, aspect: Float, readWidth: Float): Rect {
     }
 }
 
-/** Whether a picture of height over width [aspect] is long enough to be read down [container]. */
-private fun isLong(container: Size, aspect: Float): Boolean = aspect > 0f && TallReadMode.accept(
-    IntSizeCompat(1000, (1000 * aspect).roundToInt().coerceAtLeast(1)),
-    IntSizeCompat(container.width.roundToInt(), container.height.roundToInt()),
-)
-
 /**
  * How wide a picture of height over width [aspect] shows in [container]: a long one, read down,
  * no wider than [readWidth]; anything else across the whole of it.
  */
-private fun readColumn(container: Size, aspect: Float, readWidth: Float): Float {
+private fun readColumn(container: Size, aspect: Float, readWidth: Float, tall: TallPictures): Float {
     if (container.width <= readWidth) return container.width
-    return if (isLong(Size(readWidth, container.height), aspect)) readWidth else container.width
+    return if (tall.readsDown(Size(readWidth, container.height), aspect)) readWidth else container.width
 }
 
 /** Where the picture shows in the viewer, the zoomed view laid out in the middle of [container]. */

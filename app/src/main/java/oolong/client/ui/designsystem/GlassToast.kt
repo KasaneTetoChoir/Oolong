@@ -51,6 +51,7 @@ fun GlassToast(
     onClick: (() -> Unit)? = null,
     icon: Painter? = null,
     detail: String? = null,
+    onShownChanged: ((Boolean) -> Unit)? = null,
 ) {
     val progress = remember { Animatable(0f) }
     LaunchedEffect(visible) {
@@ -61,7 +62,9 @@ fun GlassToast(
     }
     // Read through a derived state, so the toast isn't composed again on every frame it moves
     val gone by remember { derivedStateOf { progress.value == 0f } }
-    if (!visible && gone) return
+    val active = visible || !gone
+    LaunchedEffect(active) { onShownChanged?.invoke(active) }
+    if (!active) return
     val colors = ExtendedTheme.colors
     val interactionSource = remember { MutableInteractionSource() }
     // Leaving, it keeps what it said, rather than taking up the next message on its way out;

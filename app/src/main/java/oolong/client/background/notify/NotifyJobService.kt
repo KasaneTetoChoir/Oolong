@@ -17,6 +17,7 @@ import androidx.core.net.toUri
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -35,7 +36,11 @@ class NotifyJobService : JobService() {
     @Inject
     lateinit var accounts: AccountRepository
 
+    @Inject
+    lateinit var privateMessages: dagger.Lazy<PrivateMessageNotifier>
+
     private val scope = MainScope()
+    private var activeJob: Job? = null
     var notificationManager: NotificationManager? = null
     private fun createChannel(id: String, name: String) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -58,17 +63,19 @@ class NotifyJobService : JobService() {
             notificationManager!!.createNotificationChannelGroup(channelGroup)
             createChannel(CHANNEL_REPLY, getString(R.string.title_reply_me))
             createChannel(CHANNEL_AT, getString(R.string.title_at_me))
+            PrivateMessageNotifier.createChannel(this)
         }
     }
 
     override fun onStartJob(params: JobParameters): Boolean {
         Log.i(TAG, "onStartJob")
+        // Logged out, the server answers with no counts at all
+        if (accounts.current.value == null) return false
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         // Each call goes to the system and can stall when it is busy, so not on the main thread
         val channels = scope.launch(Dispatchers.IO) { createChannels() }
-        // Logged out, the server answers with no counts at all
-        if (accounts.current.value == null) return false
-        scope.launch {
+        activeJob?.cancel()
+        activeJob = scope.launch {
             val message = try {
                 messages.reminder().message
             } catch (e: CancellationException) {
@@ -90,6 +97,7 @@ class NotifyJobService : JobService() {
                     sendBroadcast(
                         Intent()
                             .setAction(ACTION_NEW_MESSAGE)
+                            .setPackage(packageName)
                             .putExtra("channel", CHANNEL_REPLY)
                             .putExtra("count", replyCount)
                     )
@@ -110,6 +118,7 @@ class NotifyJobService : JobService() {
                     sendBroadcast(
                         Intent()
                             .setAction(ACTION_NEW_MESSAGE)
+                            .setPackage(packageName)
                             .putExtra("channel", CHANNEL_AT)
                             .putExtra("count", atCount)
                     )
@@ -124,9 +133,20 @@ class NotifyJobService : JobService() {
                         Intent(ACTION_VIEW, "oolong://notifications/1".toUri()).setPackage(packageName)
                     )
                 }
+                // The count only says some came; what they say comes from the private message server
+                if ((message.pletter?.toIntOrNull() ?: 0) > 0) {
+                    try {
+                        privateMessages.get().pullAndNotify()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Private messages not pulled", e)
+                    }
+                }
                 sendBroadcast(
                     Intent()
                         .setAction(ACTION_NEW_MESSAGE)
+                        .setPackage(packageName)
                         .putExtra("channel", CHANNEL_TOTAL)
                         .putExtra("count", total)
                 )
@@ -137,6 +157,8 @@ class NotifyJobService : JobService() {
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
+        activeJob?.cancel()
+        activeJob = null
         return true
     }
 

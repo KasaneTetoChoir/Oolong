@@ -1,6 +1,5 @@
 package oolong.client.ui.forum.detail
 
-import android.graphics.Typeface
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,9 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -52,6 +49,7 @@ import oolong.client.ui.designsystem.states.StateScreen
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.designsystem.theme.Symbols
 import oolong.client.ui.designsystem.theme.TiebaLiteTheme
+import oolong.client.ui.designsystem.trimToCharacters
 import oolong.client.ui.designsystem.verticalScrollUnderBar
 import oolong.client.util.StringUtil.getShortNumeralString
 import oolong.core.designsystem.theme.Corners
@@ -214,18 +212,15 @@ private fun RowScope.StatCardItem(
         Text(
             text = statNum.getShortNumeralString(),
             fontSize = 20.sp,
-            fontFamily = FontFamily(
-                Typeface.createFromAsset(
-                    LocalContext.current.assets,
-                    "bebas.ttf"
-                )
-            ),
+            fontFamily = oolong.client.ui.designsystem.rememberNumeralFontFamily(),
+            modifier = Modifier.trimToCharacters(20.sp),
         )
-        Spacer(modifier = Modifier.height(2.dp))
+        Spacer(modifier = Modifier.height(5.dp))
         Text(
             text = statText,
             fontSize = 12.sp,
-            color = ExtendedTheme.colors.textSecondary
+            color = ExtendedTheme.colors.textSecondary,
+            modifier = Modifier.trimToCharacters(12.sp),
         )
     }
 }

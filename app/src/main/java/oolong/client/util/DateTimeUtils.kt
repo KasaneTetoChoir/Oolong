@@ -4,7 +4,7 @@ import android.content.Context
 import oolong.client.R
 import java.text.DateFormat
 import java.text.SimpleDateFormat
-import java.util.Calendar
+import java.time.Instant
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -37,13 +37,13 @@ object DateTimeUtils {
         val elapsed = now - time
         if (elapsed < MINUTE) return RelativeTime.JustNow
         if (elapsed < HOUR) return RelativeTime.MinutesAgo((elapsed / MINUTE).toInt())
-        val then = Calendar.getInstance(zone).apply { timeInMillis = time }
-        val today = Calendar.getInstance(zone).apply { timeInMillis = now }
-        if (then.sameDay(today)) return RelativeTime.Today(time)
-        val yesterday = (today.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
-        if (then.sameDay(yesterday)) return RelativeTime.Yesterday(time)
-        if (then.get(Calendar.YEAR) == today.get(Calendar.YEAR)) return RelativeTime.ThisYear(time)
-        return RelativeTime.Earlier(time)
+        val bounds = dayBoundsFor(now, zone)
+        return when {
+            time >= bounds.todayStart -> RelativeTime.Today(time)
+            time >= bounds.yesterdayStart -> RelativeTime.Yesterday(time)
+            time >= bounds.yearStart -> RelativeTime.ThisYear(time)
+            else -> RelativeTime.Earlier(time)
+        }
     }
 
     /** [timestamp], in seconds or milliseconds, as how long before [now] it was. */
@@ -77,9 +77,8 @@ object DateTimeUtils {
         val res = context.resources
         val locale = res.configuration.locales[0] ?: Locale.getDefault()
         val is24Hour = AndroidDateFormat.is24HourFormat(context)
-        fun pattern(skeleton: String, time: Long) =
-            SimpleDateFormat(bestPatterns.getOrPut(locale to skeleton) { AndroidDateFormat.getBestDateTimePattern(locale, skeleton) }, locale)
-                .format(Date(time))
+        fun pattern(skeleton: String, time: Long): String =
+            cachedFormatter(locale, skeleton).format(Date(time))
         fun timeOfDay(time: Long) = pattern(if (is24Hour) "Hm" else "hm", time)
         return when (relative) {
             RelativeTime.JustNow -> res.getString(R.string.relative_date_just_now)
@@ -98,19 +97,66 @@ object DateTimeUtils {
         return date == todayDate
     }
 
-    private fun Calendar.sameDay(other: Calendar) =
-        get(Calendar.YEAR) == other.get(Calendar.YEAR) && get(Calendar.DAY_OF_YEAR) == other.get(Calendar.DAY_OF_YEAR)
-
     private fun fixTimestamp(timestamp: Long): Long {
-        return fixTimestamp(timestamp.toString())
+        if (timestamp <= 0L) return timestamp
+        var value = timestamp
+        while (value < 1_000_000_000_000L) value *= 10L
+        return value
     }
 
     private fun fixTimestamp(timestampString: String): Long {
-        val timestampStrBuilder: StringBuilder = StringBuilder(timestampString)
+        val parsed = timestampString.toLongOrNull()
+        if (parsed != null && parsed >= 0L && !timestampString.startsWith("0")) {
+            return fixTimestamp(parsed)
+        }
+        val timestampStrBuilder = StringBuilder(timestampString)
         while (timestampStrBuilder.length < 13) {
             timestampStrBuilder.append("0")
         }
         return timestampStrBuilder.toString().toLong()
+    }
+
+    private data class DayBounds(
+        val zoneId: String,
+        val todayStart: Long,
+        val tomorrowStart: Long,
+        val yesterdayStart: Long,
+        val yearStart: Long,
+    )
+
+    @Volatile
+    private var cachedDayBounds: DayBounds? = null
+
+    private fun dayBoundsFor(now: Long, zone: TimeZone): DayBounds {
+        val id = zone.id
+        val current = cachedDayBounds
+        if (current != null && current.zoneId == id && now in current.todayStart until current.tomorrowStart) {
+            return current
+        }
+        val zoneId = zone.toZoneId()
+        val today = Instant.ofEpochMilli(now).atZone(zoneId).toLocalDate()
+        return DayBounds(
+            zoneId = id,
+            todayStart = today.atStartOfDay(zoneId).toInstant().toEpochMilli(),
+            tomorrowStart = today.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli(),
+            yesterdayStart = today.minusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli(),
+            yearStart = today.withDayOfYear(1).atStartOfDay(zoneId).toInstant().toEpochMilli(),
+        ).also { cachedDayBounds = it }
+    }
+
+    private data class FormatKey(val locale: Locale, val skeleton: String, val zoneId: String)
+
+    private val formatters = ThreadLocal.withInitial { HashMap<FormatKey, SimpleDateFormat>() }
+
+    private fun cachedFormatter(locale: Locale, skeleton: String): SimpleDateFormat {
+        val zone = TimeZone.getDefault()
+        val key = FormatKey(locale, skeleton, zone.id)
+        return formatters.get()!!.getOrPut(key) {
+            val pat = bestPatterns.getOrPut(locale to skeleton) {
+                AndroidDateFormat.getBestDateTimePattern(locale, skeleton)
+            }
+            SimpleDateFormat(pat, locale).apply { timeZone = zone }
+        }
     }
 
     /** Worked out once for each locale and skeleton: every time shown in a list asks again. */

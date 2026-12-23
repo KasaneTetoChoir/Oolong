@@ -234,6 +234,14 @@ class InsetWebView(context: Context) : WebView(context) {
         }
     }
 
+    override fun onDetachedFromWindow() {
+        snap?.cancel()
+        snap = null
+        tracker?.recycle()
+        tracker = null
+        super.onDetachedFromWindow()
+    }
+
     private fun setConsumed(value: Int) {
         consumed = value
         if (value > 0) expanded = true

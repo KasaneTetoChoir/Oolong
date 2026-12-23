@@ -40,6 +40,8 @@ import oolong.client.ui.designsystem.GlassScaffold
 import oolong.client.ui.designsystem.LazyLoadHorizontalPager
 import oolong.client.ui.designsystem.LocalChromePadding
 import oolong.client.ui.designsystem.LocalNavigationRailShown
+import oolong.client.ui.designsystem.LocalSharedHazeZIndex
+import oolong.client.ui.designsystem.LocalSuppressSharedHaze
 import oolong.client.ui.designsystem.LocalTopBarEnd
 import oolong.client.ui.designsystem.LocalTopBarEndRoom
 import oolong.client.ui.designsystem.MyBackHandler
@@ -97,14 +99,24 @@ fun MainPage(
     val showBottomNavigation = !LocalNavigationRailShown.current
     val onReselected: (Int) -> Unit = { tabs.reselect(navigationItems[it].id) }
     val search = rememberMainSearchState()
-    val searchViewModel: SearchViewModel = hiltViewModel()
-    val searchUiState by searchViewModel.state.collectAsStateWithLifecycle()
+    val searchShown by remember { derivedStateOf { search.progress.value > 0f } }
+    val searchCoversTabs by remember { derivedStateOf { search.progress.value >= 0.5f } }
+    var searchActivated by rememberSaveable { mutableStateOf(false) }
+    val searchActive = searchActivated || search.open || searchShown
+    LaunchedEffect(searchActive) {
+        if (searchActive) searchActivated = true
+    }
+    // Lazily create SearchViewModel only once search is opened.
+    val searchViewModel: SearchViewModel? = if (searchActive) hiltViewModel() else null
+    val searchUiState = searchViewModel?.state?.collectAsStateWithLifecycle()?.value
     var searchInput by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(searchUiState.keyword) {
-        if (searchUiState.keyword.isNotEmpty()) searchInput = searchUiState.keyword
+    val searchKeyword = searchUiState?.keyword.orEmpty()
+    LaunchedEffect(searchKeyword) {
+        if (searchKeyword.isNotEmpty()) searchInput = searchKeyword
     }
     val focusManager = LocalFocusManager.current
     val openSearch: () -> Unit = {
+        searchActivated = true
         coroutineScope.launch { search.open() }
     }
     val closeSearch: () -> Unit = {
@@ -113,7 +125,7 @@ fun MainPage(
             search.close()
             // Opened again, search starts from the history
             searchInput = ""
-            searchViewModel.search("")
+            searchViewModel?.search("")
         }
     }
     // Another tab picked, from the rail too, leaves search for that tab. Only a change: the page
@@ -122,21 +134,24 @@ fun MainPage(
     LaunchedEffect(Unit) {
         snapshotFlow { tabs.selected }.drop(1).collect { if (search.open) currentCloseSearch() }
     }
-    val searchShown by remember { derivedStateOf { search.progress.value > 0f } }
     val searchKeptAtTop by settingAsState(SettingKeys.SearchAtTop)
     // Beside the rail, whose tabs run down the side, the pages don't swipe
     val swipeTabs by settingAsState(SettingKeys.MainTabSwipe)
+    val barFolds by settingAsState(SettingKeys.NavBarFolds)
     // Beside the rail there is no bar to put it by: it stands at the top of the list
     val searchAtTop = searchKeptAtTop || !showBottomNavigation
 
     ProvideNavigator(navigator = navigator) {
-        // The bar folds to its icons as a tab's content goes on and unfolds as it comes back; it
-        // stays as it is when another tab opens or the user comes back from another page
+        // The bar folds to its icons as a tab's content goes on and unfolds as it comes back, unless
+        // the user keeps it whole; it stays as it is when another tab opens or the user comes back
+        // from another page
         val page = rememberPageScrollState()
-        val navBarCompact = rememberScrollProgress(away = 24.dp, toggle = true, page = page)
+        val navBarCompact = rememberScrollProgress(away = 24.dp, toggle = true, enabled = { barFolds }, page = page)
         GlassScaffold(
             backgroundColor = Color.Transparent,
             pageScroll = page,
+            sampleContent = false,
+            shareContentHaze = true,
             modifier = Modifier.fillMaxSize(),
             bottomBar = {
                 // Its labels keep their size, as the bar's height does not grow
@@ -171,12 +186,12 @@ fun MainPage(
                     input = searchInput,
                     onInputChange = {
                         searchInput = it
-                        searchViewModel.onInputChange(it)
+                        searchViewModel?.onInputChange(it)
                     },
                     onSearch = {
                         searchInput = it
                         focusManager.clearFocus()
-                        searchViewModel.search(it)
+                        searchViewModel?.search(it)
                     },
                     onOpen = openSearch,
                     onClose = closeSearch,
@@ -197,53 +212,65 @@ fun MainPage(
                 // Beside the rail, the field stands at the end of the top bar of the tab in view
                 // One size on every tab, however much room each tab's title leaves it
                 val barSearchRoom = remember { TopBarEndRoom() }
-                val barSearch: (@Composable (Dp) -> Unit)? = when {
-                    !showBottomNavigation -> { room -> TopBarSearchField(state = search, room = room, onOpen = openSearch) }
-                    // Kept at the top on a phone, it is a round button at the end of the feeds' and
-                    // the messages' bars; the home page has its field under its title
-                    searchAtTop -> { _ -> TopSearchField(state = search, onOpen = openSearch, compact = true) }
-                    else -> null
+                val barSearch: (@Composable (Dp) -> Unit)? = remember(showBottomNavigation, searchAtTop, search) {
+                    when {
+                        !showBottomNavigation -> { room -> TopBarSearchField(state = search, room = room, onOpen = openSearch) }
+                        // Kept at the top on a phone, it is a round button at the end of the feeds' and
+                        // the messages' bars; the home page has its field under its title
+                        searchAtTop -> { _ -> TopSearchField(state = search, onOpen = openSearch, compact = true) }
+                        else -> null
+                    }
                 }
-                LazyLoadHorizontalPager(
-                    state = pagerState,
-                    key = { navigationItems[it].id },
-                    // Gives way to search, which on the translucent theme has no ground of its own
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { alpha = 1f - search.progress.value },
-                    verticalAlignment = Alignment.Top,
-                    userScrollEnabled = swipeTabs && showBottomNavigation && !search.open,
-                ) { page ->
-                    // Only the tab in view, so the field search opens from is the one that shows
-                    CompositionLocalProvider(
-                        LocalTopBarEnd provides barSearch.takeIf {
-                            page == pagerState.currentPage &&
-                                (!showBottomNavigation || navigationItems[page].id in TopSearchButtonTabs)
-                        },
-                        LocalTopBarEndRoom provides barSearchRoom,
-                    ) {
-                        when (navigationItems[page].id) {
-                            MainTabs.HOME -> HomePage(
-                                canOpenExplore = navigationItems.any { item -> item.id == MainTabs.EXPLORE },
-                                showSearchBox = false,
-                                searchField = if (showBottomNavigation && searchAtTop) {
-                                    { TopSearchField(state = search, onOpen = openSearch) }
-                                } else {
-                                    null
-                                },
-                            ) {
-                                tabs.selected = MainTabs.EXPLORE
-                            }
+                CompositionLocalProvider(LocalSuppressSharedHaze provides searchCoversTabs) {
+                    LazyLoadHorizontalPager(
+                        state = pagerState,
+                        key = { navigationItems.getOrNull(it)?.id ?: it },
+                        // Gives way to search, which on the translucent theme has no ground of its own
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = 1f - search.progress.value },
+                        verticalAlignment = Alignment.Top,
+                        userScrollEnabled = swipeTabs && showBottomNavigation && !search.open,
+                        pageNestedScrollConnection = rememberTabsConnection(pagerState),
+                    ) { page ->
+                        val item = navigationItems.getOrNull(page) ?: return@LazyLoadHorizontalPager
+                        // Only the tab in view, so the field search opens from is the one that shows
+                        CompositionLocalProvider(
+                            LocalTopBarEnd provides barSearch.takeIf {
+                                page == pagerState.currentPage &&
+                                    (!showBottomNavigation || item.id in TopSearchButtonTabs)
+                            },
+                            LocalTopBarEndRoom provides barSearchRoom,
+                        ) {
+                            when (item.id) {
+                                MainTabs.HOME -> HomePage(
+                                    canOpenExplore = navigationItems.any { item -> item.id == MainTabs.EXPLORE },
+                                    showSearchBox = false,
+                                    searchField = if (showBottomNavigation && searchAtTop) {
+                                        { TopSearchField(state = search, onOpen = openSearch) }
+                                    } else {
+                                        null
+                                    },
+                                ) {
+                                    tabs.selected = MainTabs.EXPLORE
+                                }
 
-                            MainTabs.EXPLORE -> ExplorePage()
-                            MainTabs.NOTIFICATIONS -> NotificationsTab()
-                            MainTabs.USER -> UserPage()
+                                MainTabs.EXPLORE -> ExplorePage()
+                                MainTabs.NOTIFICATIONS -> NotificationsTab()
+                                MainTabs.USER -> UserPage()
+                            }
                         }
                     }
                 }
                 // From the moment it opens, before it shows, see [MainSearchState.open]
-                if (search.open || searchShown) {
-                    CompositionLocalProvider(LocalChromePadding provides mainSearchPadding(searchAtTop)) {
+                if ((search.open || searchShown) && searchViewModel != null && searchUiState != null) {
+                    CompositionLocalProvider(
+                        LocalChromePadding provides mainSearchPadding(searchAtTop),
+                        // Above the tabs it covers, below the chrome a lens magnifies, which the
+                        // chrome's own glass leaves out of what it shows
+                        LocalSharedHazeZIndex provides 0.5f,
+                        LocalSuppressSharedHaze provides !searchShown,
+                    ) {
                         Box(modifier = Modifier.graphicsLayer { alpha = search.progress.value }) {
                             MainSearchContent(
                                 state = searchUiState,
@@ -263,12 +290,15 @@ fun MainPage(
             }
         }
     }
-    MyBackHandler(enabled = tabs.selected != MainTabs.HOME) {
-        tabs.selected = MainTabs.HOME
+    // Back leads to the tab the app starts on, and leaves from there
+    val chosenStart by settingAsState(SettingKeys.StartTab)
+    val startTab = chosenStart.takeIf { chosen -> navigationItems.any { it.id == chosen } } ?: MainTabs.HOME
+    MyBackHandler(enabled = navigationItems[selectedIndex].id != startTab) {
+        tabs.selected = startTab
     }
     // After the tabs' handler, so it is asked first: back from results goes to the history
     MyBackHandler(enabled = search.open) {
-        if (searchUiState.keyword.isNotEmpty()) searchViewModel.search("") else closeSearch()
+        if (searchKeyword.isNotEmpty()) searchViewModel?.search("") else closeSearch()
     }
 }
 

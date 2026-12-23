@@ -7,6 +7,7 @@ option java_package = "oolong.core.network.protos.forumRuleDetail";
 import "BawuRoleInfoPub.proto";
 import "ForumInfo.proto";
 import "ForumRule.proto";
+import "PbContent.proto";
 
 message ForumRuleDetailResponseData {
   ForumInfo forum = 2;
@@ -20,4 +21,15 @@ message ForumRuleDetailResponseData {
   string publish_time = 10;
   BawuRoleInfoPub bazhu = 11;
   string cur_time = 12;
+  // The forum's rules, the site's own first, in place of [rules]
+  repeated ForumRuleSection sections = 14;
+}
+
+message ForumRuleSection {
+  string title = 1;
+  repeated ForumRuleParagraph paragraphs = 2;
+}
+
+message ForumRuleParagraph {
+  repeated PbContent content = 1;
 }

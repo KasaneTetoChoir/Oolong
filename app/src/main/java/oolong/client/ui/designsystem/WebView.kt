@@ -29,6 +29,7 @@ import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -214,6 +215,19 @@ fun WebView(
     client.navigator = navigator
     chromeClient.state = state
 
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, state) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> state.webView?.onResume()
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> state.webView?.onPause()
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     KeepFromMenuGlass()
     AndroidView(
         factory = { context ->
@@ -233,6 +247,13 @@ fun WebView(
         modifier = modifier,
         onRelease = {
             onDispose(it)
+            if (state.webView === it) state.webView = null
+            it.stopLoading()
+            it.onPause()
+            it.webChromeClient = null
+            it.webViewClient = WebViewClient()
+            it.removeAllViews()
+            it.destroy()
         }
     )
 }

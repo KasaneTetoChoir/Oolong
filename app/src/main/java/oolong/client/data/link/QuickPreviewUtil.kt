@@ -2,6 +2,7 @@ package oolong.client.data.link
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.Lifecycle
@@ -34,11 +35,8 @@ object QuickPreviewUtil {
         val path = uri.path
         val kw = uri.getQueryParameter("kw")
         val word = uri.getQueryParameter("word")
-        return (path.equals("/f", ignoreCase = true) || path.equals(
-            "/mo/q/m",
-            ignoreCase = true
-        )) &&
-            kw != null || word != null
+        return (path.equals("/f", ignoreCase = true) || path.equals("/mo/q/m", ignoreCase = true)) &&
+            (kw != null || word != null)
     }
 
     @JvmStatic
@@ -48,11 +46,8 @@ object QuickPreviewUtil {
         }
         val path = uri.path
         val kz = uri.getQueryParameter("kz")
-        return (path.equals("/f", ignoreCase = true) || path.equals(
-            "/mo/q/m",
-            ignoreCase = true
-        )) &&
-            kz != null || path!!.startsWith("/p/")
+        return ((path.equals("/f", ignoreCase = true) || path.equals("/mo/q/m", ignoreCase = true)) && kz != null) ||
+            path!!.startsWith("/p/")
     }
 
     @JvmStatic
@@ -88,12 +83,8 @@ object QuickPreviewUtil {
                     icon = Icon(StringUtil.getAvatarUrl(it.authorPortrait))
                 )
             }
-            .catch { it.printStackTrace() }
-            .apply {
-                if (lifeCycle != null) {
-                    flowWithLifecycle(lifeCycle)
-                }
-            }
+            .catch { Log.w("QuickPreviewUtil", "Thread preview failed", it) }
+            .let { if (lifeCycle != null) it.flowWithLifecycle(lifeCycle) else it }
 
     private fun getForumPreviewInfoFlow(
         context: Context,
@@ -113,12 +104,8 @@ object QuickPreviewUtil {
                     icon = Icon(it.avatar)
                 )
             }
-            .catch { it.printStackTrace() }
-            .apply {
-                if (lifeCycle != null) {
-                    flowWithLifecycle(lifeCycle)
-                }
-            }
+            .catch { Log.w("QuickPreviewUtil", "Forum preview failed", it) }
+            .let { if (lifeCycle != null) it.flowWithLifecycle(lifeCycle) else it }
 
     fun getPreviewInfoFlow(
         context: Context,
@@ -140,7 +127,7 @@ object QuickPreviewUtil {
             )
         )
         return listOfNotNull(flow, detailFlow).merge()
-            .apply { if (lifeCycle != null) flowWithLifecycle(lifeCycle) }
+            .let { if (lifeCycle != null) it.flowWithLifecycle(lifeCycle) else it }
     }
 
     @Immutable

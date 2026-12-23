@@ -44,6 +44,9 @@ object SettingKeys {
 
     val CollectThreadDescSort = Setting.boolean("collect_thread_desc_sort", false)
 
+    /** The order a thread's replies open in, as a [oolong.client.data.thread.ThreadSort] value, unless it is opened at a floor or in an order. */
+    val ThreadSort = Setting.string("thread_sort", "0")
+
     val CustomPrimaryColor = Setting.optionalString("custom_primary_color")
 
     val DefaultSortType = Setting.string("default_sort_type", "0")
@@ -53,7 +56,7 @@ object SettingKeys {
     /** Whether motion is reduced (see LocalReduceMotion), besides by the system turning animations off. */
     val ReduceMotion = Setting.boolean("reduceMotion", false)
 
-    val ForumFabFunction = Setting.string("forumFabFunction", "hide")
+    val ForumFabFunction = Setting.string("forumFabFunction", "post")
 
     /** The name of a [oolong.client.ui.thread.SubPostStyle]. */
     val SubPostStyle = Setting.string("subPostStyle", "Timeline")
@@ -99,6 +102,8 @@ object SettingKeys {
 
     val PostOrReplyWarning = Setting.boolean("postOrReplyWarning", true)
 
+    val PrivateMessageWarning = Setting.boolean("privateMessageWarning", true)
+
     val Radius = Setting.int("radius", 8)
 
     val SignDay = Setting.int("sign_day", -1)
@@ -136,8 +141,14 @@ object SettingKeys {
     /** Search kept at the top of the home page rather than beside the bottom bar. */
     val SearchAtTop = Setting.boolean("searchAtTop", false)
 
+    /** The main tab the app starts on, by its id in [oolong.client.ui.main.MainTabs]. */
+    val StartTab = Setting.string("startTab", "home")
+
     /** Whether the main tabs swipe, on a phone where their bar is at the bottom. */
     val MainTabSwipe = Setting.boolean("mainTabSwipe", true)
+
+    /** Whether the floating bottom bar folds to its icons as the content scrolls on. */
+    val NavBarFolds = Setting.boolean("navBarFolds", true)
 
     /** Whether the incognito switch on the user page has been explained once. */
     val IncognitoExplained = Setting.boolean("incognitoExplained", false)
@@ -146,6 +157,9 @@ object SettingKeys {
 
     /** The name of a [oolong.client.ui.designsystem.ChromeStyle]. */
     val ChromeStyle = Setting.string("chromeStyle", "Floating")
+
+    /** Whether lists mark the threads read before; see [oolong.client.data.history.ReadThreads]. */
+    val MarkReadThreads = Setting.boolean("markReadThreads", true)
 
     /** Whether visits and searches are kept, unless browsing incognito; see [oolong.client.data.history.Incognito]. */
     val KeepHistory = Setting.boolean("keepHistory", true)

@@ -36,11 +36,18 @@ object AppIconUtil {
         if (useThemedIcon) {
             newIcon = LauncherIcons.THEMED_ICON_MAPPING[newIcon] ?: newIcon
         }
+        val pm = context.packageManager
         LauncherIcons.ICONS.forEach {
-            if (it == newIcon) {
-                context.packageManager.enableComponent(ComponentName(context, it))
-            } else {
-                context.packageManager.disableComponent(ComponentName(context, it))
+            val component = ComponentName(context, it)
+            val wantEnabled = it == newIcon
+            val current = pm.getComponentEnabledSetting(component)
+            val isEnabled = when (current) {
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED -> false
+                else -> it == LauncherIcons.DEFAULT_ICON
+            }
+            if (isEnabled != wantEnabled) {
+                if (wantEnabled) pm.enableComponent(component) else pm.disableComponent(component)
             }
         }
     }

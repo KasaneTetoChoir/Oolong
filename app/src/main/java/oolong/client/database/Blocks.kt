@@ -66,6 +66,11 @@ interface BlockDao {
 
     @Query("UPDATE block_rules SET hits = hits + :count, last_hit_at = :at WHERE id = :id")
     suspend fun addHits(id: Long, count: Long, at: Long)
+
+    @androidx.room.Transaction
+    suspend fun addHitsBatch(counts: Map<Long, Long>, at: Long) {
+        counts.forEach { (id, count) -> addHits(id, count, at) }
+    }
 }
 
 /**

@@ -111,9 +111,12 @@ fun BlockableContent(
     tip: @Composable (reason: String, onShow: () -> Unit) -> Unit = { reason, onShow -> BlockTip(reason, onShow) },
     content: @Composable () -> Unit,
 ) {
-    var shown by rememberSaveable(block?.rule?.id) { mutableStateOf(false) }
+    if (block == null) {
+        content()
+        return
+    }
+    var shown by rememberSaveable(block.rule.id) { mutableStateOf(false) }
     when {
-        block == null -> content()
         block.hidden || hideAll -> if (shown) content()
         // Shown on a tap, it opens out of the tip: the space grows as the content condenses into it
         else -> AnimatedContent(

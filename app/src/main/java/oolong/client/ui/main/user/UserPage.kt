@@ -64,6 +64,7 @@ import oolong.client.model.Account
 import oolong.client.model.HistoryEntry
 import oolong.client.navigation.AboutKey
 import oolong.client.navigation.AppThemeKey
+import oolong.client.navigation.DraftsKey
 import oolong.client.navigation.HistoryKey
 import oolong.client.navigation.LikesKey
 import oolong.client.navigation.LocalNavigator
@@ -358,6 +359,7 @@ fun UserPage(
         lastThread = state.lastThread,
         storedWithReplies = state.storedWithReplies,
         updateAvailable = state.updateAvailable,
+        draftCount = viewModel.draftCount.collectAsStateWithLifecycle().value,
     )
 }
 
@@ -378,6 +380,7 @@ fun UserScreen(
     lastThread: HistoryEntry.Thread? = null,
     storedWithReplies: Int = 0,
     updateAvailable: Boolean = false,
+    draftCount: Int = 0,
 ) {
     val navigator = LocalNavigator.current
     val dark = ExtendedTheme.colors.isNightMode
@@ -572,6 +575,16 @@ fun UserScreen(
                     text = stringResource(id = R.string.title_offline_threads),
                     onClick = { navigator.navigate(OfflineThreadsKey) },
                 )
+                Reveal(Unit.takeIf { account != null }) {
+                    ListMenuItem(
+                        iconColor = ExtendedTheme.colors.text,
+                        icon = ImageVector.vectorResource(id = R.drawable.ic_me_drafts),
+                        text = stringResource(id = R.string.title_drafts),
+                        onClick = { navigator.navigate(DraftsKey) },
+                    ) {
+                        if (draftCount > 0) RowValue(text = draftCount.toString())
+                    }
+                }
                 ListMenuItem(
                     iconColor = ExtendedTheme.colors.text,
                     icon = ImageVector.vectorResource(id = R.drawable.ic_me_theme),

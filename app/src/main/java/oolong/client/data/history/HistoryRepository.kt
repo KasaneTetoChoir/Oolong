@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -51,7 +52,7 @@ class HistoryRepository @Inject constructor(
         } else {
             dao.all(uid, type).map { entries -> entries.asSequence().mapNotNull(convert).filter { matches(it, words) }.take(limit).toList() }
         }
-    }
+    }.flowOn(io)
 
     suspend fun delete(entry: HistoryEntry) = withContext(io) { dao.delete(entry.id) }
 
@@ -66,9 +67,12 @@ class HistoryRepository @Inject constructor(
 
 private val extrasJson = Json { ignoreUnknownKeys = true }
 
+internal fun HistoryEntity.threadExtras(): ThreadHistoryInfoBean? =
+    extras?.let { runCatching { extrasJson.decodeFromString<ThreadHistoryInfoBean>(it) }.getOrNull() }
+
 private fun HistoryEntity.toThread(): HistoryEntry.Thread? {
     val threadId = data.toLongOrNull() ?: return null
-    val extras = extras?.let { runCatching { extrasJson.decodeFromString<ThreadHistoryInfoBean>(it) }.getOrNull() }
+    val extras = threadExtras()
     return HistoryEntry.Thread(
         id = id,
         time = timestamp,

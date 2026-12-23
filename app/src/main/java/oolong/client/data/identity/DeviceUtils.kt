@@ -2,6 +2,7 @@ package oolong.client.data.identity
 
 import android.os.Environment
 import android.os.StatFs
+import android.util.Log
 import java.io.File
 import java.io.IOException
 import java.util.Locale
@@ -107,7 +108,7 @@ object DeviceUtils {
         return try {
             File(filePath).bufferedReader().use { it.readLine() }
         } catch (e: IOException) {
-            e.printStackTrace()
+            Log.w("DeviceUtils", "Failed to read $filePath", e)
             ""
         }
     }

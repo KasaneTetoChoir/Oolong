@@ -9,6 +9,7 @@ import androidx.compose.runtime.Immutable
 import androidx.core.content.edit
 import oolong.client.BuildConfig
 import java.io.File
+import java.io.IOException
 import java.io.PrintWriter
 import java.io.StringWriter
 import java.text.SimpleDateFormat
@@ -97,7 +98,12 @@ object CrashLogs {
     /** The records kept, newest first. */
     fun list(context: Context): List<Entry> = files(context).mapNotNull { file ->
         val (time, kind) = parseName(file.name) ?: return@mapNotNull null
-        val title = file.useLines { lines -> lines.dropWhile { it.isNotBlank() }.firstOrNull { it.isNotBlank() } }.orEmpty()
+        // A record can go between listing and reading it: new ones written at start prune the oldest
+        val title = try {
+            file.useLines { lines -> lines.dropWhile { it.isNotBlank() }.firstOrNull { it.isNotBlank() } }.orEmpty()
+        } catch (_: IOException) {
+            return@mapNotNull null
+        }
         Entry(file.name, time, kind, title.trim())
     }
 

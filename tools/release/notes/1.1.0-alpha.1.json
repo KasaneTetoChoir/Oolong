@@ -1,0 +1,90 @@
+{
+  "zh": {
+    "私信": [
+      "收发私信\n支持文字、表情和图片，可播放收到的语音，并显示对方是否已读",
+      "消息页\n回复、提到、赞和新粉丝集中在顶部，下方为私信对话",
+      "私信通知\n应用关闭时，收到私信也会通知",
+      "本机保存\n私信保存在本机，可在存储空间中查看占用并清理"
+    ],
+    "发帖": [
+      "发布新帖\n可在吧页发帖并选择分区，图片可拖动到正文中的任意位置",
+      "发布选项\n可设置帖子在个人主页是否可见，并声明原创或含 AI 内容",
+      "提到某人\n发帖和回复时输入 @，即可从帖子中的用户和关注的人中选择",
+      "草稿箱\n未发出的帖子和回复连同图片一并保存，可在「我」页中继续编辑；旧版本中未发出的回复草稿不会保留"
+    ],
+    "帖子": [
+      "楼层排序\n新增推荐排序，可设置打开帖子时的默认顺序，倒序时也可跳页",
+      "继续看\n再次打开帖子时，可跳转到上次看到的楼层",
+      "本吧等级\n点按用户名旁的等级，查看该用户在本吧的头衔、经验、签到和发帖",
+      "楼中楼图片\n楼层下的回复直接显示图片缩略图",
+      "楼层链接\n可复制楼层和楼中楼的链接，打开后直接定位"
+    ],
+    "图片": [
+      "长按看全图\n长按未完整显示的缩略图，即可预览整张图片，长图可上下滑动",
+      "看图操作\n点按图片可隐藏或显示按钮与文字，长图默认以适合阅读的宽度显示",
+      "保存全部图片\n一次保存一层楼或一条回复中的所有图片"
+    ],
+    "吧页与导航": [
+      "吧头图\n吧页顶部显示该吧的头图，页首更紧凑",
+      "打开更快\n减少了打开吧页时的等待",
+      "返回手势\n侧滑返回时，页面随手指收回打开它的位置",
+      "启动页面\n可选择启动时打开的页面",
+      "底栏\n可设置滚动时是否缩小底栏"
+    ],
+    "修复": [
+      "回复后列表跳到新回复处，丢失原来的阅读位置",
+      "切换标签后，吧内的置顶帖减少",
+      "看图时无法翻看同一条回复中的全部图片",
+      "点按链接附近的文字时，误打开链接",
+      "复制链接时，得到的可能是链接名称或不完整的地址",
+      "离开页面后，提示中的按钮仍然显示",
+      "侧滑返回时，顶栏的模糊效果消失",
+      "在动态页边缘快速轻扫时，无法切换到相邻页面",
+      "推荐中仍会出现官方活动帖"
+    ]
+  },
+  "en": {
+    "Private messages": [
+      "Send and receive\nSend text, emoticons and pictures, play voice messages you receive, and see whether yours were read",
+      "Inbox\nReplies, mentions, likes and new followers sit at the top, with your conversations below",
+      "Notifications\nHear about new private messages while the app is closed",
+      "Kept on your device\nMessages are stored on this device; see the space they take and clear them in Storage"
+    ],
+    "New threads": [
+      "Start a thread\nPost from the forum page, choose a section, and drag pictures anywhere in the text",
+      "Posting options\nChoose whether the thread shows on your profile, and declare it original or AI-made",
+      "Mentions\nType @ in a thread or reply to pick from people in the thread and those you follow",
+      "Drafts\nUnsent threads and replies are saved with their pictures; pick them up again under Me. Reply drafts from earlier versions are not kept"
+    ],
+    "Threads": [
+      "Reply order\nA new Top order, a default order for opening threads, and page jumps with the newest first",
+      "Pick up where you left off\nOpen a thread again and jump to the floor you last read",
+      "Forum level\nTap the level beside a name to see the user's title, points, check-ins and threads in that forum",
+      "Pictures in comments\nComments under a reply now show thumbnails of their pictures",
+      "Links to replies\nCopy a link to a reply or comment; opening it goes straight there"
+    ],
+    "Photos": [
+      "Touch and hold to see it whole\nTouch and hold a cropped thumbnail to preview the whole picture; slide to read a tall one",
+      "Viewer controls\nTap a picture to hide or show the buttons and text; tall pictures open at a readable width",
+      "Save all pictures\nSave every picture in a reply or comment at once"
+    ],
+    "Forums and navigation": [
+      "Forum pictures\nForum pages show the forum's own picture at the top, over a more compact header",
+      "Faster to open\nLess waiting when you open a forum",
+      "Back gesture\nSwipe back and the page follows your finger into the place it opened from",
+      "Start page\nChoose the page the app opens on",
+      "Bottom bar\nChoose whether the bottom bar shrinks as you scroll"
+    ],
+    "Fixed": [
+      "Replying moved the list to the new reply and lost your place",
+      "Pinned threads went missing after switching tabs in a forum",
+      "The viewer couldn't page through all the pictures of a reply",
+      "Tapping text near a link opened the link",
+      "Copying a link could give its name or a shortened address",
+      "Buttons in messages stayed after leaving the page",
+      "The top bar lost its blur while swiping back",
+      "A short quick swipe at the edge of Explore didn't move to the next page",
+      "Official event threads still appeared in recommendations"
+    ]
+  }
+}

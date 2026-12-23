@@ -28,11 +28,17 @@ data class ForumDetail(
     val todaySignCount: Int = 0,
     /** Whether the page shows a star or activity header image, which following it reports. */
     val hasHead: Boolean = false,
+    /** The forum's own picture for the top of its page, when it has set one. */
+    val headImage: String? = null,
     /** The title of the forum's rules, when it has any. */
     val ruleTitle: String? = null,
     /** The classes good threads are filed under; id 0 is all of them. */
     val goodClasses: ImmutableList<GoodClass> = persistentListOf(),
     val tabs: ImmutableList<ForumTab> = ForumTab.Fixed,
+    /** The moderators' tabs a new thread can be filed under. */
+    val postTabs: ImmutableList<ForumTab.Custom> = persistentListOf(),
+    /** Why the viewer can't start a thread here, as the server says; null when they can. */
+    val postingRefused: String? = null,
 ) {
     val summary: ForumSummary get() = ForumSummary(id, name, avatar)
 }

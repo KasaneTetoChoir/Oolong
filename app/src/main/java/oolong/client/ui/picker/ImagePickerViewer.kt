@@ -265,15 +265,16 @@ internal fun PickerViewer(
             HorizontalPager(
                 state = pagerState,
                 pageSpacing = 16.dp,
-                key = { pictures[it].uri.toString() },
+                key = { pictures.getOrNull(it)?.uri?.toString() ?: it },
                 modifier = Modifier.fillMaxSize(),
             ) { page ->
+                val picture = pictures.getOrNull(page) ?: return@HorizontalPager
                 val zoomState = rememberCoilZoomState()
                 DisposableEffect(page, zoomState) {
                     zoomStates[page] = zoomState
                     onDispose { if (zoomStates[page] === zoomState) zoomStates.remove(page) }
                 }
-                val uri = pictures[page].uri
+                val uri = picture.uri
                 val shown = state.edits[uri] ?: uri
                 // The thumbnail it flew in as shows until the picture is in
                 val placeholder = flownKey.takeIf { page == start }

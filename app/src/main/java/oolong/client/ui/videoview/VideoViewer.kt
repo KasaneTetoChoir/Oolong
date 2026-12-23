@@ -9,6 +9,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -22,27 +23,21 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.database.StandaloneDatabaseProvider
-import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.datasource.cache.CacheDataSource
-import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
-import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import oolong.client.R
-import oolong.client.data.identity.getUserAgent
 import oolong.client.media.FileUtil
+import oolong.client.media.VideoCache
 import oolong.client.util.PermissionUtils
 import oolong.client.util.toastShort
-import oolong.core.network.TiebaProfile
 import java.io.File
 import java.io.OutputStream
 
@@ -88,7 +83,8 @@ class VideoViewer internal constructor(private val context: Context) {
     internal var opening by mutableStateOf<VideoOpening?>(null)
         private set
 
-    internal val thumbnails = mutableStateMapOf<String, VideoThumbnail>()
+    /** Live cover bounds providers by video key, queried lazily only when closing the viewer. */
+    private val thumbnailProviders = HashMap<String, () -> VideoThumbnail?>()
 
     /** How far into each video it was left, as a fraction, for its cover to show. */
     internal val watched = mutableStateMapOf<String, Float>()
@@ -125,10 +121,12 @@ class VideoViewer internal constructor(private val context: Context) {
         opening = VideoOpening(video, from, ++opened)
     }
 
-    /** Notes where [key]'s cover is; [bounds] null when it leaves the screen. */
-    fun place(key: String, bounds: Rect?, visible: Boolean = true) {
-        if (bounds == null) thumbnails.remove(key) else thumbnails[key] = VideoThumbnail(bounds, visible)
+    /** Registers a lazy bounds [provider] for [key]'s cover; null removes it. */
+    internal fun place(key: String, provider: (() -> VideoThumbnail?)?) {
+        if (provider == null) thumbnailProviders.remove(key) else thumbnailProviders[key] = provider
     }
+
+    internal fun thumbnail(key: String): VideoThumbnail? = thumbnailProviders[key]?.invoke()
 
     /** Keeps where [key] was left, [position] of [duration]; a video seen to the end starts over. */
     internal fun leave(key: String, position: Long, duration: Long) {
@@ -163,10 +161,11 @@ class VideoViewer internal constructor(private val context: Context) {
                     runCatching { VideoSaver.save(this@VideoViewer.context, video) { saving[video.key] = it } }.getOrNull()
                 }
                 saving.remove(video.key)
+                val app = this@VideoViewer.context
                 if (saved != null) {
-                    context.toastShort(context.getString(R.string.toast_photo_saved, saved))
+                    app.toastShort(app.getString(R.string.toast_photo_saved, saved))
                 } else {
-                    context.toastShort(R.string.video_save_failed)
+                    app.toastShort(R.string.video_save_failed)
                 }
             }
         }
@@ -189,6 +188,11 @@ class VideoViewer internal constructor(private val context: Context) {
         releasePlayer()
     }
 
+    internal fun release() {
+        releasePlayer()
+        scope.cancel()
+    }
+
     private fun releasePlayer() {
         player?.release()
         player = null
@@ -198,6 +202,11 @@ class VideoViewer internal constructor(private val context: Context) {
     @OptIn(UnstableApi::class)
     private fun createPlayer(): ExoPlayer = ExoPlayer.Builder(context)
         .setMediaSourceFactory(DefaultMediaSourceFactory(VideoCache.dataSource(context)))
+        .setLoadControl(
+            DefaultLoadControl.Builder()
+                .setBufferDurationsMs(10_000, 20_000, 1_500, 3_000)
+                .build(),
+        )
         // Give way to calls and other players, and stop when headphones are unplugged
         .setAudioAttributes(
             AudioAttributes.Builder()
@@ -291,48 +300,15 @@ private object VideoSaver {
     }
 }
 
-/** Videos seen before, kept on disk so opening one again or seeking back does not download it again. */
-@OptIn(UnstableApi::class)
-internal object VideoCache {
-    private const val MaxBytes = 256L * 1024 * 1024
-
-    @Volatile
-    private var cache: SimpleCache? = null
-
-    private fun cache(context: Context): SimpleCache = cache ?: synchronized(this) {
-        cache ?: SimpleCache(
-            File(context.cacheDir, "video"),
-            LeastRecentlyUsedCacheEvictor(MaxBytes),
-            StandaloneDatabaseProvider(context),
-        ).also { cache = it }
-    }
-
-    /** How much of the videos is kept, not counting the cache's own records. */
-    fun size(context: Context): Long = cache(context.applicationContext).cacheSpace
-
-    /** Forgets every video kept; one playing reads on from the network. */
-    fun clear(context: Context) {
-        val cache = cache(context.applicationContext)
-        cache.keys.toList().forEach { runCatching { cache.removeResource(it) } }
-    }
-
-    fun dataSource(context: Context): DataSource.Factory {
-        val app = context.applicationContext
-        // The video servers may refuse requests that do not come from the app
-        val http = DefaultHttpDataSource.Factory()
-            .setUserAgent(getUserAgent("tieba/${TiebaProfile.PROTO.version}"))
-        return CacheDataSource.Factory()
-            .setCache(cache(app))
-            .setUpstreamDataSourceFactory(DefaultDataSource.Factory(app, http))
-            .setCacheKeyFactory { spec -> spec.uri.buildUpon().clearQuery().build().toString() }
-            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-    }
-}
-
 /** The window's video viewer; null where there is none, as in previews and tests. */
 val LocalVideoViewer = staticCompositionLocalOf<VideoViewer?> { null }
 
-/** Makes the window's video viewer. */
+/** Makes the window's video viewer and releases its player when the host leaves composition. */
 @Composable
-internal fun rememberVideoViewer(context: Context): VideoViewer =
-    remember(context) { VideoViewer(context.applicationContext) }
+internal fun rememberVideoViewer(context: Context): VideoViewer {
+    val viewer = remember(context) { VideoViewer(context.applicationContext) }
+    DisposableEffect(viewer) {
+        onDispose { viewer.release() }
+    }
+    return viewer
+}

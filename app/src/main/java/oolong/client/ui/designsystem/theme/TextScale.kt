@@ -3,6 +3,7 @@ package oolong.client.ui.designsystem.theme
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -78,8 +79,10 @@ fun CapTextScale(max: Float = TextScale.ChromeMax, content: @Composable () -> Un
     if (scale <= max) {
         content()
     } else {
+        val baseDensity = LocalDensity.current.density
+        val capped = remember(baseDensity, max) { textScaledDensity(baseDensity, max) }
         CompositionLocalProvider(
-            LocalDensity provides textScaledDensity(LocalDensity.current.density, max),
+            LocalDensity provides capped,
             LocalTextScale provides max,
             content = content,
         )
@@ -93,6 +96,11 @@ private class ScaledDensity(override val density: Float, override val fontScale:
     }
 
     override fun Dp.toSp(): TextUnit = converter.toSp(value).sp
+
+    override fun equals(other: Any?): Boolean =
+        this === other || (other is ScaledDensity && density == other.density && fontScale == other.fontScale)
+
+    override fun hashCode(): Int = 31 * density.hashCode() + fontScale.hashCode()
 }
 
 /** Sizes in sp to sizes in dp, by straight lines between points, and beyond them by the last ratio. */

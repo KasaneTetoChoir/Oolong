@@ -25,6 +25,8 @@ message ForumInfo {
   SignInfo sign_in_info = 15;
   repeated Manager managers = 17;
   string tids = 20;
+  /** "1" when the forum takes no new threads or replies. */
+  string is_readonly = 22;
   repeated Classify good_classify = 21;
   string avatar = 24;
   string slogan = 25;

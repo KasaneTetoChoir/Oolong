@@ -22,3 +22,12 @@ data class Notification(
     /** Unix time in seconds. */
     val time: Long = 0,
 )
+
+/** What the user has not seen yet, by kind. */
+@Immutable
+data class UnreadCounts(
+    val replies: Int = 0,
+    val mentions: Int = 0,
+    val likes: Int = 0,
+    val fans: Int = 0,
+)

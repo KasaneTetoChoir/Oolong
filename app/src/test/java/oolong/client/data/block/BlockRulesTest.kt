@@ -94,11 +94,11 @@ class BlockRulesTest {
     }
 
     @Test
-    fun `a forum rule matches its forum with or without 吧, except in the forum itself`() {
+    fun `a forum rule matches its forum with or without 吧, in the forum itself too`() {
         val rules = blockRulesOf(listOf(rule(Condition.Forum("抽卡吧"))))
 
         assertTrue(rules.check(item(forum = "抽卡")) != null)
-        assertNull(rules.check(item(forum = "抽卡", place = BlockPlace.Forum)))
+        assertTrue(rules.check(item(forum = "抽卡", place = BlockPlace.Forum)) != null)
         assertNull(rules.check(item(forum = "原神")))
         assertNull(rules.check(item(forum = null)))
     }

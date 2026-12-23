@@ -1,6 +1,5 @@
 package oolong.client.ui.forum
 
-import android.graphics.Typeface
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.animateColorAsState
@@ -39,9 +38,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -94,7 +94,8 @@ internal object ForumNameAnchor
 
 /**
  * The forum's front: its avatar and name over its slogan, how many follow it and post in it, the
- * viewer's title and level in its colour, and a full-width button to follow or sign in.
+ * viewer's title and level in its colour, and a button to follow or sign in beside the name. A
+ * forum with a picture of its own ([ForumPicture]) has it above them all.
  *
  * The avatar and name are drawn by the bar ([ForumBarTitle]), which docks them as the header
  * scrolls up under it; here they only hold their places. The slogan fades as the name leaves.
@@ -106,14 +107,21 @@ internal fun ForumHeader(
     joining: Boolean,
     onEvent: (ForumEvent) -> Unit,
     modifier: Modifier = Modifier,
+    underPicture: Boolean = false,
 ) {
+    val avatarDock = rememberScrollProgress(ForumAvatarAnchor)
+    val ring = ExtendedTheme.colors.background
     val nameDock = rememberScrollProgress(ForumNameAnchor)
-    Column(modifier = modifier.padding(HeaderPadding)) {
+    Column(modifier = modifier.padding(HeaderPadding).padding(top = if (underPicture) PictureRoom else 0.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
                     .size(ForumAvatarSize)
                     .matchedGeometryAnchor(ForumAvatarAnchor)
+                    .then(
+                        // Sets the avatar off from the picture, and goes as the avatar leaves for the bar
+                        if (underPicture) Modifier.drawBehind { drawCircle(ring, size.minDimension / 2 + AvatarRing.toPx(), alpha = 1f - avatarDock.fraction(0f..SloganFade)) } else Modifier
+                    )
             )
             Spacer(modifier = Modifier.width(NameGap))
             Column(modifier = Modifier.weight(1f)) {
@@ -139,9 +147,11 @@ internal fun ForumHeader(
                     )
                 }
             }
+            Spacer(modifier = Modifier.width(ButtonGap))
+            ForumJoinButton(forum, loggedIn, joining, onEvent)
         }
         Spacer(modifier = Modifier.height(DetailsGap))
-        ForumHeaderDetails(forum, loggedIn, joining, onEvent)
+        ForumHeaderDetails(forum, loggedIn)
     }
 }
 
@@ -181,17 +191,13 @@ internal fun ForumBarTitle(forum: ForumDetail, onEvent: (ForumEvent) -> Unit) {
 }
 
 /**
- * Below the forum's name: its figures and the viewer's level, then a full-width button to follow
- * or sign in. A visitor also sees how many signed in today; once the viewer has signed in, the
- * button turns tonal and stays where it was, so the header keeps its shape. The rules are on the
- * forum's details page, which its name opens, not a button here.
+ * Below the forum's name: its figures and the viewer's level. A visitor also sees how many signed
+ * in today. The rules are on the forum's details page, which its name opens, not a button here.
  */
 @Composable
 private fun ForumHeaderDetails(
     forum: ForumDetail,
     loggedIn: Boolean,
-    joining: Boolean,
-    onEvent: (ForumEvent) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val accent = pageAccentOrPrimary()
@@ -213,67 +219,81 @@ private fun ForumHeaderDetails(
                 ForumLevel(forum, accent)
             }
         }
-        Spacer(modifier = Modifier.height(SectionGap))
-        val done = forum.liked && (forum.signedIn || !loggedIn)
-        val interaction = remember { MutableInteractionSource() }
-        val background by animateColorAsState(
-            if (done) accent.copy(alpha = if (ExtendedTheme.colors.isNightMode) 0.2f else 0.12f) else accent,
-            Motion.snap(),
-            label = "joinButton",
-        )
-        val content by animateColorAsState(if (done) accent else onPageAccent(), Motion.snap(), label = "joinButtonContent")
-        // Only a slow answer shows the loader, so a quick one goes straight to the result
-        var slow by remember { mutableStateOf(false) }
-        LaunchedEffect(joining) {
-            slow = false
-            if (joining) {
-                delay(SlowAnswerMillis)
-                slow = true
-            }
+    }
+}
+
+/**
+ * Follows the forum or signs in to it, a capsule at the end of the name's row. Once the viewer has
+ * signed in it turns tonal and counts the days, and stays where it was, so the header keeps its shape.
+ */
+@Composable
+private fun ForumJoinButton(forum: ForumDetail, loggedIn: Boolean, joining: Boolean, onEvent: (ForumEvent) -> Unit, modifier: Modifier = Modifier) {
+    val accent = pageAccentOrPrimary()
+    val done = forum.liked && (forum.signedIn || !loggedIn)
+    val interaction = remember { MutableInteractionSource() }
+    val background by animateColorAsState(
+        if (done) accent.copy(alpha = if (ExtendedTheme.colors.isNightMode) 0.2f else 0.12f) else accent,
+        Motion.snap(),
+        label = "joinButton",
+    )
+    val content by animateColorAsState(if (done) accent else onPageAccent(), Motion.snap(), label = "joinButtonContent")
+    // Only a slow answer shows the loader, so a quick one goes straight to the result
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(joining) {
+        slow = false
+        if (joining) {
+            delay(SlowAnswerMillis)
+            slow = true
         }
-        val face = when {
-            joining && slow -> JoinFace.Busy
-            !forum.liked -> JoinFace.Follow
-            !loggedIn -> JoinFace.Followed
-            done -> JoinFace.Signed(forum.signedDays)
-            else -> JoinFace.SignIn
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(ButtonHeight)
-                .pressScale(interaction)
-                .background(background, SmoothCornerShape.Capsule)
-                .clickable(interactionSource = interaction, indication = PressFeedback.overlay(SmoothCornerShape.Capsule), enabled = !done && !joining) { onEvent(ForumEvent.FollowOrSignIn) },
-            contentAlignment = Alignment.Center,
-        ) {
-            Refocus(targetState = face) { shown ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    when (shown) {
-                        JoinFace.Busy -> WavyLoader(color = content)
-                        JoinFace.Followed -> {
-                            Icon(
-                                imageVector = Symbols.Check,
-                                contentDescription = null,
-                                tint = content,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            JoinText(stringResource(id = R.string.button_followed), content)
-                        }
-                        is JoinFace.Signed -> {
-                            Icon(
-                                imageVector = Symbols.Check,
-                                contentDescription = null,
-                                tint = content,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            JoinText(pluralStringResource(id = R.plurals.button_signed_in, count = shown.days, shown.days), content)
-                        }
-                        JoinFace.Follow -> JoinText(stringResource(id = R.string.button_follow), content)
-                        JoinFace.SignIn -> JoinText(stringResource(id = R.string.button_sign_in), content)
+    }
+    val face = when {
+        joining && slow -> JoinFace.Busy
+        !forum.liked -> JoinFace.Follow
+        !loggedIn -> JoinFace.Followed
+        done -> JoinFace.Signed(forum.signedDays)
+        else -> JoinFace.SignIn
+    }
+    Box(
+        modifier = modifier
+            .height(ButtonHeight)
+            .widthIn(min = ButtonMinWidth)
+            .pressScale(interaction)
+            .background(background, SmoothCornerShape.Capsule)
+            .clickable(interactionSource = interaction, indication = PressFeedback.overlay(SmoothCornerShape.Capsule), enabled = !done && !joining) { onEvent(ForumEvent.FollowOrSignIn) }
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Refocus(targetState = face) { shown ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                when (shown) {
+                    JoinFace.Busy -> WavyLoader(color = content)
+                    JoinFace.Followed -> {
+                        Icon(
+                            imageVector = Symbols.Check,
+                            contentDescription = null,
+                            tint = content,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        JoinText(stringResource(id = R.string.button_followed), content)
                     }
+                    is JoinFace.Signed -> {
+                        Icon(
+                            imageVector = Symbols.Check,
+                            contentDescription = null,
+                            tint = content,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        val signedIn = pluralStringResource(id = R.plurals.button_signed_in, count = shown.days, shown.days)
+                        JoinText(
+                            pluralStringResource(id = R.plurals.button_signed_in_days, count = shown.days, shown.days),
+                            content,
+                            Modifier.semantics { contentDescription = signedIn },
+                        )
+                    }
+                    JoinFace.Follow -> JoinText(stringResource(id = R.string.button_follow), content)
+                    JoinFace.SignIn -> JoinText(stringResource(id = R.string.button_sign_in), content)
                 }
             }
         }
@@ -281,8 +301,8 @@ private fun ForumHeaderDetails(
 }
 
 @Composable
-private fun JoinText(text: String, color: Color) {
-    Text(text = text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = color)
+private fun JoinText(text: String, color: Color, modifier: Modifier = Modifier) {
+    Text(text = text, modifier = modifier, maxLines = 1, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = color)
 }
 
 /** What the follow and sign-in button shows. */
@@ -304,8 +324,9 @@ private val StatExit get() = fadeOut(Motion.fadeOut())
 private val HeaderPadding = 16.dp
 private val NameGap = 14.dp
 private val DetailsGap = 14.dp
-private val SectionGap = 14.dp
-private val ButtonHeight = 38.dp
+private val ButtonHeight = 36.dp
+private val ButtonMinWidth = 68.dp
+private val ButtonGap = 12.dp
 private val NameFontSize = 24.sp
 private val DockedAvatarSize = 28.dp
 private val DockedNameGap = 10.dp
@@ -350,28 +371,30 @@ private fun ForumLevel(forum: ForumDetail, accent: Color, modifier: Modifier = M
             }
         }
         Spacer(modifier = Modifier.height(4.dp))
-        // Points gained, as on signing in, fill the bar on rather than jump it; drawn only
-        val share = (forum.score / max(1f, forum.levelUpScore.toFloat())).coerceIn(0f, 1f)
-        val fill by animateFloatAsState(share, Motion.settle(Motion.ProgressThreshold), label = "levelFill")
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(min = 88.dp)
-                .height(4.dp)
-                .background(accent.copy(alpha = 0.2f), SmoothCornerShape.Capsule)
-                .drawBehind {
-                    val width = size.width * fill.coerceIn(0f, 1f)
-                    if (width > 0f) drawRoundRect(accent, size = size.copy(width = width), cornerRadius = CornerRadius(size.height / 2))
-                }
-        )
+        LevelProgress(forum.score, forum.levelUpScore, accent, Modifier.widthIn(min = 88.dp))
     }
 }
 
+/** How far [score] has come to the [next] level's. */
 @Composable
-private fun rememberNumerals(): FontFamily {
-    val context = LocalContext.current
-    return remember { FontFamily(Typeface.createFromAsset(context.assets, "bebas.ttf")) }
+internal fun LevelProgress(score: Int, next: Int, color: Color, modifier: Modifier = Modifier) {
+    // Points gained, as on signing in, fill the bar on rather than jump it; drawn only
+    val share = (score / max(1f, next.toFloat())).coerceIn(0f, 1f)
+    val fill by animateFloatAsState(share, Motion.settle(Motion.ProgressThreshold), label = "levelFill")
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(4.dp)
+            .background(color.copy(alpha = 0.2f), SmoothCornerShape.Capsule)
+            .drawBehind {
+                val width = size.width * fill.coerceIn(0f, 1f)
+                if (width > 0f) drawRoundRect(color, size = size.copy(width = width), cornerRadius = CornerRadius(size.height / 2))
+            }
+    )
 }
+
+@Composable
+private fun rememberNumerals(): FontFamily = oolong.client.ui.designsystem.rememberNumeralFontFamily()
 
 private val ForumAvatarSize = 64.dp
 
@@ -395,6 +418,12 @@ internal fun ForumHeaderPlaceholder(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            Spacer(modifier = Modifier.width(ButtonGap))
+            Box(
+                modifier = Modifier
+                    .size(ButtonMinWidth, ButtonHeight)
+                    .placeholder(visible = true, shape = SmoothCornerShape.Capsule, highlight = PlaceholderHighlight.fade()),
+            )
         }
         Spacer(modifier = Modifier.height(DetailsGap))
         Row {
@@ -406,38 +435,35 @@ internal fun ForumHeaderPlaceholder(
                 }
             }
         }
-        Spacer(modifier = Modifier.height(SectionGap))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(ButtonHeight)
-                .placeholder(visible = true, shape = SmoothCornerShape.Capsule, highlight = PlaceholderHighlight.fade()),
-        )
     }
 }
 
 /**
  * The top bar: back, search and the menu, with [title], and pinned rows such as the tabs below
  * it, [pinnedOffset] further down while the header above them is still in view. The forum's
- * colour comes from the page under it.
+ * colour comes from the page under it; [onPicture] has the buttons white, over its picture.
  */
 @Composable
 internal fun ForumTopBar(
     onEvent: (ForumEvent) -> Unit,
     canSearch: Boolean = true,
+    onPicture: Boolean = false,
     menu: (() -> List<ContextMenuItem>)? = null,
     title: @Composable () -> Unit = {},
     hiddenFraction: () -> Float = { 0f },
     pinnedOffset: () -> Int = { 0 },
     pinnedContent: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
+    val back by animateColorAsState(if (onPicture) Color.White else ExtendedTheme.colors.topBarContent, Motion.snap(), label = "forumBack")
+    val buttons by animateColorAsState(if (onPicture) Color.White else ExtendedTheme.colors.text, Motion.snap(), label = "forumButtons")
     GlassTopBar(
         title = title,
-        navigationIcon = { BackNavigationIcon(onBackPressed = { onEvent(ForumEvent.Back) }) },
+        navigationIcon = { BackNavigationIcon(color = back, onBackPressed = { onEvent(ForumEvent.Back) }) },
         actions = {
             if (canSearch) {
                 IconButton(onClick = { onEvent(ForumEvent.Search) }) {
                     Icon(
+                        tint = buttons,
                         imageVector = Symbols.Search,
                         contentDescription = stringResource(id = R.string.btn_search_in_forum)
                     )
@@ -448,6 +474,7 @@ internal fun ForumTopBar(
                     icon = Symbols.MoreVert,
                     contentDescription = stringResource(id = R.string.btn_more),
                     items = menu,
+                    tint = buttons,
                 )
             }
         },

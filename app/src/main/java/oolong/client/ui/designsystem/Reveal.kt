@@ -1,6 +1,5 @@
 package oolong.client.ui.designsystem
 
-import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
@@ -17,7 +16,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
@@ -71,7 +69,7 @@ fun <T : Any> Reveal(
                             scaleY = scale
                             transformOrigin = TransformOrigin(0.5f, 0f)
                             val radius = RevealBlur.toPx() * (1f - f)
-                            renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && radius > 0.5f) BlurEffect(radius, radius) else null
+                            renderEffect = blurEffect(radius)
                         }
                     },
             ) {

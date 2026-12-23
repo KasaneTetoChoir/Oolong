@@ -7,25 +7,34 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import oolong.client.R
+import oolong.client.data.draft.DraftContent
+import oolong.client.data.draft.DraftReplyTo
+import oolong.client.data.draft.ReplyPlace
 import oolong.client.data.post.ReplyTarget
 import oolong.client.data.settings.SettingKeys
 import oolong.client.data.settings.Settings
@@ -36,7 +45,6 @@ import oolong.client.ui.editor.EditRequest
 import oolong.client.ui.editor.EditorPlace
 import oolong.client.ui.editor.LocalImageEditor
 import oolong.client.util.TiebaUtil
-import oolong.client.util.toMD5
 import oolong.client.util.toastShort
 import oolong.core.designsystem.theme.Radius
 import java.io.File
@@ -65,15 +73,47 @@ class ReplyComposer internal constructor(
     /** Opens the captcha a reply waits on. */
     internal var openCaptcha: (CaptchaKey) -> Unit = {}
 
+    /** The people of the page, whom an `@` lists first. */
+    var participants: () -> List<MentionCandidate> = { emptyList() }
+
     /** Picks up to this many pictures to attach. */
     internal var pickImages: (Int) -> Unit = {}
 
     /** Where each attached picture's thumbnail is, in the window. */
     internal val thumbnails = mutableStateMapOf<Int, Rect>()
 
-    /** The draft's key: what the reply answers, so each floor keeps its own. */
-    internal val draftKey: String?
-        get() = target?.let { "${it.threadId}_${it.postId}_${it.subPostId}".toMD5() }
+    /** Tells the user their reply is in, with [message] saying so; [inPost] when it went inside a floor. */
+    var announceSent: (message: String, postId: Long, inPost: Boolean) -> Unit = { message, _, _ -> context.toastShort(message) }
+
+    /** The thread's title, which the draft is listed by. */
+    var threadTitle: String = ""
+
+    /**
+     * The key the text being written is saved under: the reply's target's, set once the
+     * composer holds that target's draft and cleared while it changes, so one target's text is
+     * never saved as another's.
+     */
+    internal var editingKey by mutableStateOf<String?>(null)
+
+    /** Saves what is written under [editingKey] now, as before the composer turns to another target. */
+    internal fun saveDraft() {
+        val key = editingKey ?: return
+        val target = target ?: return
+        if (viewModel.state.value.sent) return
+        val replyTo = chrome.replyTo?.let { DraftReplyTo(it.name, it.portrait, it.floor, it.quote) }
+        viewModel.saveDraft(
+            key = key,
+            target = target,
+            place = ReplyPlace(threadTitle, replyTo),
+            content = DraftContent.Reply(
+                text = editor.text,
+                images = viewModel.state.value.images,
+                replyTo = replyTo,
+                replyUserId = target.replyUserId,
+                subPostAuthor = subPostAuthor?.toList(),
+            ),
+        )
+    }
 
     /**
      * Opens the composer to reply to [target], shown as [replyTo] at its top.
@@ -89,12 +129,20 @@ class ReplyComposer internal constructor(
         tbs: String? = null,
     ) {
         val sameTarget = this.target == target && chrome.surface == ChromeSurface.Composer
+        if (!sameTarget) {
+            saveDraft()
+            editingKey = null
+        }
         this.target = target
         this.subPostAuthor = subPostAuthor
         this.tbs = tbs
         if (!sameTarget) {
             viewModel.begin()
-            editor.setText(draftKey?.let { viewModel.draft(it) }.orEmpty())
+            val key = viewModel.draftKey(target)
+            val draft = viewModel.draft(key)?.content as? DraftContent.Reply
+            editor.setText(draft?.text.orEmpty())
+            viewModel.setImages(draft?.images.orEmpty())
+            editingKey = key
         }
         chrome.openComposer(replyTo)
     }
@@ -108,10 +156,15 @@ class ReplyComposer internal constructor(
     internal fun onEvent(event: ReplyComposerEvent) {
         val state = viewModel.state.value
         when (event) {
+            // What is written goes with it, from the floor's draft to the thread's
             ReplyComposerEvent.ReplyToThread -> {
-                target = target?.copy(postId = null, subPostId = null, replyUserId = null)
+                editingKey?.let(viewModel::deleteDraft)
+                val thread = target?.copy(postId = null, subPostId = null, replyUserId = null)
+                target = thread
                 subPostAuthor = null
                 chrome.replyTo = null
+                editingKey = thread?.let(viewModel::draftKey)
+                saveDraft()
             }
 
             ReplyComposerEvent.ToggleFullScreen -> chrome.fullScreen = !chrome.fullScreen
@@ -188,6 +241,7 @@ fun rememberReplyComposer(
     viewModel: ReplyViewModel = hiltViewModel(),
 ): ReplyComposer {
     val context = LocalContext.current
+    val resources by rememberUpdatedState(LocalResources.current)
     val editor = rememberReplyEditorState()
     val composer = remember(chrome, viewModel) { ReplyComposer(chrome, editor, viewModel, context) }
     val navigator = LocalNavigator.current
@@ -220,20 +274,27 @@ fun rememberReplyComposer(
             }
         }
     }
+    // Saved as it is written, under the key it was written for; a target changed since then saved
+    // it on the way
     LaunchedEffect(composer) {
-        snapshotFlow { editor.text }.drop(1).debounce(500).collect { text ->
-            val key = composer.draftKey
-            if (key != null && !viewModel.state.value.sent) viewModel.saveDraft(key, text)
-        }
+        combine(
+            snapshotFlow { composer.editingKey to editor.text },
+            viewModel.state.map { it.images }.distinctUntilChanged(),
+        ) { (key, _), _ -> key }
+            .drop(1)
+            .debounce(500)
+            .collect { key -> if (key != null && key == composer.editingKey) composer.saveDraft() }
+    }
+    // Leaving the page keeps what was written in the last moment before
+    DisposableEffect(composer) {
+        onDispose { composer.saveDraft() }
     }
     LaunchedEffect(composer) {
         viewModel.sent.collect { reply ->
-            if (reply.expInc.isEmpty()) {
-                context.toastShort(R.string.toast_reply_success_default)
-            } else {
-                context.toastShort(R.string.toast_reply_success, reply.expInc)
-            }
-            composer.draftKey?.let(viewModel::deleteDraft)
+            val message = if (reply.expInc.isEmpty()) resources.getString(R.string.toast_reply_success_default) else resources.getString(R.string.toast_reply_success, reply.expInc)
+            composer.announceSent(message, reply.postId, composer.target?.postId.let { it != null && it != 0L })
+            composer.editingKey?.let(viewModel::deleteDraft)
+            composer.editingKey = null
             composer.close()
             // Emptied once it has gone back into its capsule: emptied first, the hint came back and
             // the field shrank while it closed. Opened again before, it fills from the draft, now gone
@@ -270,6 +331,7 @@ fun ReplyComposer.Content(handle: @Composable () -> Unit, fill: Boolean) {
         canAttachImages = canAttachImages,
         onEvent = ::onEvent,
         handle = handle,
+        mentions = { MentionList(editor = editor, participants = participants) },
         onThumbnailPlaced = { index, bounds -> thumbnails[index] = bounds },
     )
 }

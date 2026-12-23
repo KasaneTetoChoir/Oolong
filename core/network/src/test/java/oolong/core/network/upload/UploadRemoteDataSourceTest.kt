@@ -100,6 +100,18 @@ class UploadRemoteDataSourceTest {
     }
 
     @Test
+    fun `says outright that a picture is to have no watermark`() = runTest {
+        server.enqueue("""{"error_code":"0"}""")
+
+        dataSource.uploadPictureChunk(chunk(PictureWatermark.NONE))
+
+        val map = server.takeRequest().parts().fields().toMap()
+        assertEquals("3", map["pic_water_type"])
+        assertNull(map["user_name"])
+        assertNull(map["forum_name"])
+    }
+
+    @Test
     fun `uploads a portrait`() = runTest {
         server.enqueue("""{"error_code":"0","error_msg":""}""")
 

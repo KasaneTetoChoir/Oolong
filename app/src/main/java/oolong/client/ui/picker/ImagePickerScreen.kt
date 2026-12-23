@@ -740,7 +740,13 @@ private fun ImageCell(
                     alpha = reach
                 }
                 .placeIn(places, image.uri) { PickedCorner * picked.coerceIn(0f, 1f) }
-                .maskTo(SmoothCornerShape(CornerSize(PickedCorner * picked.coerceIn(0f, 1f)))),
+                .then(
+                    if (picked > 0f) {
+                        Modifier.maskTo(SmoothCornerShape(CornerSize(PickedCorner * picked.coerceIn(0f, 1f))))
+                    } else {
+                        Modifier
+                    }
+                ),
         )
         val inset = TagInset + TagInset * picked.coerceIn(0f, 1f)
         Row(

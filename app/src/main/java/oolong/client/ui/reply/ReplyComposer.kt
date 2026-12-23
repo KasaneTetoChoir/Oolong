@@ -75,6 +75,7 @@ import oolong.client.ui.designsystem.Reveal
 import oolong.client.ui.designsystem.Sizes
 import oolong.client.ui.designsystem.ToggleIcon
 import oolong.client.ui.designsystem.WavyLoader
+import oolong.client.ui.designsystem.blurEffect
 import oolong.client.ui.designsystem.maskTo
 import oolong.client.ui.designsystem.motionItem
 import oolong.client.ui.designsystem.theme.ExtendedTheme
@@ -130,6 +131,7 @@ private val ChipShape = Corners.full
  *   dragged, so the text takes the room left
  * @param handle the drag handle at the top, which the host wires to resize the composer
  * @param hasTail whether a little tail is set in settings, which shows the chip that turns it off
+ * @param mentions whom an `@` being typed may mean, under the text
  */
 @Composable
 fun ReplyComposerContent(
@@ -144,6 +146,7 @@ fun ReplyComposerContent(
     onEvent: (ReplyComposerEvent) -> Unit,
     handle: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    mentions: @Composable () -> Unit = {},
     onThumbnailPlaced: (index: Int, bounds: Rect) -> Unit = { _, _ -> },
 ) {
     val colors = ExtendedTheme.colors
@@ -213,6 +216,7 @@ fun ReplyComposerContent(
                     }
                 ),
         )
+        mentions()
         Reveal(state.images.takeIf { it.isNotEmpty() }) { images ->
             PictureStrip(
                 images = images,
@@ -267,6 +271,15 @@ fun ReplyComposerContent(
                 enabled = canAttachImages && state.images.size < MaxImages,
                 badge = state.images.size.takeIf { it > 0 },
                 onClick = { onEvent(ReplyComposerEvent.PickImages) },
+            )
+            ComposerIconButton(
+                icon = Symbols.AlternateEmail,
+                contentDescription = stringResource(id = R.string.insert_mention),
+                enabled = !state.busy,
+                onClick = {
+                    if (state.panel != ReplyPanelType.NONE) onEvent(ReplyComposerEvent.ShowPanel(ReplyPanelType.NONE))
+                    editor.startMention()
+                },
             )
             Spacer(modifier = Modifier.weight(1f))
             // Only once there is something to keep, coming and going by fading
@@ -368,11 +381,14 @@ private fun ReplyToChip(replyTo: ReplyTo, onDrop: () -> Unit) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),
         )
-        Text(
-            text = stringResource(id = R.string.reply_floor, replyTo.floor),
-            fontSize = 12.sp,
-            color = colors.textSecondary,
-        )
+        // Replies the server picked come without their floor
+        if (replyTo.floor > 0) {
+            Text(
+                text = stringResource(id = R.string.reply_floor, replyTo.floor),
+                fontSize = 12.sp,
+                color = colors.textSecondary,
+            )
+        }
         ComposerIconButton(
             icon = Symbols.Close,
             contentDescription = stringResource(id = R.string.reply_to_thread),
@@ -407,7 +423,7 @@ private fun ReplyErrorRow(error: ReplyError, onEvent: (ReplyComposerEvent) -> Un
 
 /** A line under the header for what the person should know before sending, with what to do about it. */
 @Composable
-private fun NoticeRow(
+internal fun NoticeRow(
     icon: ImageVector,
     text: String,
     actions: @Composable () -> Unit,
@@ -438,7 +454,7 @@ private fun NoticeRow(
 private val WarnColor = Color(0xFFD9822B)
 
 @Composable
-private fun RowButton(text: String, onClick: () -> Unit) {
+internal fun RowButton(text: String, onClick: () -> Unit) {
     val colors = ExtendedTheme.colors
     val press = remember { MutableInteractionSource() }
     Text(
@@ -455,7 +471,7 @@ private fun RowButton(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ToggleChip(
+internal fun ToggleChip(
     text: String,
     icon: ImageVector,
     checked: Boolean,
@@ -492,7 +508,7 @@ private fun ToggleChip(
  * `animateContentSize` aims for the height measured ahead, which stays at the first line.
  */
 @Composable
-private fun Modifier.springHeight(): Modifier {
+internal fun Modifier.springHeight(): Modifier {
     val height = remember { Animatable(Unmeasured) }
     var target by remember { mutableIntStateOf(-1) }
     LaunchedEffect(height) {
@@ -519,7 +535,7 @@ private val RemoveTarget = 36.dp
 
 /** The emoticons button, whose icon turns into the keyboard's while the panel shows. */
 @Composable
-private fun PanelButton(shown: Boolean, onClick: () -> Unit) {
+internal fun PanelButton(shown: Boolean, onClick: () -> Unit) {
     val colors = ExtendedTheme.colors
     val turn = remember { Animatable(if (shown) 1f else 0f, Motion.ProgressThreshold) }
     LaunchedEffect(shown) { turn.animateTo(if (shown) 1f else 0f, Motion.snap(Motion.ProgressThreshold)) }
@@ -671,7 +687,7 @@ private fun SendButton(busy: Boolean, enabled: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun PictureStrip(
+internal fun PictureStrip(
     images: ImmutableList<String>,
     onAdd: () -> Unit,
     onRemove: (Int) -> Unit,
@@ -685,47 +701,13 @@ private fun PictureStrip(
     ) {
         // Pictures fade in and out and the rest glide over, the add button with them
         itemsIndexed(images, key = { _, uri -> uri }) { index, uri ->
-            Box(
-                modifier = Modifier
-                    .motionItem(this)
-                    .size(ThumbnailSize)
-                    .maskTo(Corners.sm)
-                    .background(colors.chip)
-            ) {
-                AsyncImage(
-                    model = uri,
-                    contentDescription = stringResource(id = R.string.desc_image),
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(ThumbnailSize)
-                        // Where the editor grows out of, and goes back to
-                        .onGloballyPositioned { onPlaced(index, it.boundsInWindow()) }
-                        .clickable(role = Role.Button) { onEdit(index) },
-                )
-                // Taken in a larger corner than the round mark shows, to be easy to hit
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .size(RemoveTarget)
-                        .clickable(role = Role.Button) { onRemove(index) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.55f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Symbols.Close,
-                            contentDescription = stringResource(id = R.string.desc_remove_image),
-                            tint = Color.White,
-                            modifier = Modifier.size(14.dp),
-                        )
-                    }
-                }
-            }
+            PictureThumbnail(
+                uri = uri,
+                onEdit = { onEdit(index) },
+                onRemove = { onRemove(index) },
+                onPlaced = { onPlaced(index, it) },
+                modifier = Modifier.motionItem(this),
+            )
         }
         if (images.size < MaxImages) {
             item(key = AddPictureKey) {
@@ -743,6 +725,51 @@ private fun PictureStrip(
                         tint = colors.textSecondary,
                     )
                 }
+            }
+        }
+    }
+}
+
+/** A picture to be sent: tapping it opens the editor, out of where [onPlaced] tells it is, and its corner removes it. */
+@Composable
+internal fun PictureThumbnail(uri: String, onEdit: () -> Unit, onRemove: () -> Unit, onPlaced: (Rect) -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .size(ThumbnailSize)
+            .maskTo(Corners.sm)
+            .background(ExtendedTheme.colors.chip)
+    ) {
+        AsyncImage(
+            model = uri,
+            contentDescription = stringResource(id = R.string.desc_image),
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(ThumbnailSize)
+                // Where the editor grows out of, and goes back to
+                .onGloballyPositioned { onPlaced(it.boundsInWindow()) }
+                .clickable(role = Role.Button, onClick = onEdit),
+        )
+        // Taken in a larger corner than the round mark shows, to be easy to hit
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .size(RemoveTarget)
+                .clickable(role = Role.Button, onClick = onRemove),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Symbols.Close,
+                    contentDescription = stringResource(id = R.string.desc_remove_image),
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp),
+                )
             }
         }
     }

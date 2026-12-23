@@ -297,9 +297,9 @@ private fun UserRepliesItem(
         Card(
             header = {
                 UserHeader(
-                    nameProvider = { post.author.name },
-                    nameShowProvider = { post.author.nameShow },
-                    portraitProvider = { post.author.portrait },
+                    name = post.author.name,
+                    nameShow = post.author.nameShow,
+                    portrait = post.author.portrait,
                     onClick = {
                         onClickUser(post.author.id)
                     },

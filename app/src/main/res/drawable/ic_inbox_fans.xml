@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- An entry of the inbox: the shape in full, its detail at 47%, in Material Symbols Rounded's strokes -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M10,11.2 A3.6,3.6 0 1,0 10,4 A3.6,3.6 0 1,0 10,11.2 Z M3.5,19.6 C4.1,16.4 6.8,14.4 10,14.4 C11.2,14.4 12.3,14.7 13.3,15.2"
+        android:strokeWidth="1.8"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M18.2,13.6 V20.4 M14.8,17 H21.6"
+        android:strokeWidth="1.8"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeAlpha="0.47" />
+</vector>

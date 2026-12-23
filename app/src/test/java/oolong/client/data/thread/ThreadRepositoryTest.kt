@@ -23,10 +23,12 @@ import oolong.core.network.protos.ThreadInfo
 import oolong.core.network.protos.VideoInfo
 import oolong.core.network.protos.pbFloor.PbFloorResponseData
 import oolong.core.network.protos.pbPage.PbPageResponseData
+import oolong.core.network.protos.pbPage.PbSortType
 import oolong.core.network.thread.ThreadRemoteDataSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import oolong.core.network.protos.Agree as ProtoAgree
@@ -84,7 +86,8 @@ class ThreadRepositoryTest {
         assertEquals("标题", page.thread.title)
         assertEquals("楼主", page.thread.author.displayName)
         assertEquals(52, page.thread.forum.id)
-        assertEquals(70, page.thread.replyCount)
+        // Its first floor is not a reply
+        assertEquals(69, page.thread.replyCount)
         assertNull(page.thread.storeMarkPostId)
         assertEquals(1, page.firstPost?.floor)
         assertEquals(listOf(2L, 3L), page.posts.items.map { it.id })
@@ -228,6 +231,41 @@ class ThreadRepositoryTest {
         respond(data(listOf(post(501, 0))))
         assertEquals(ThreadCursor.Number(2), repository.page(ThreadQuery(9_000), ThreadCursor.Number(0)).posts.next)
     }
+
+    @Test
+    fun `the server's pick keeps its replies without floors and goes on by page alone`() = runTest {
+        respond(data(listOf(post(1, 1, lz), post(500, 0), post(501, 0)), ProtoPage(current_page = 2, total_page = 67, has_more = 1, has_prev = 1)))
+
+        val posts = repository.page(ThreadQuery(9_000, sort = ThreadSort.Hottest), ThreadCursor.Number(2)).posts
+        assertEquals(listOf(500L, 501L), posts.items.map { it.id })
+        assertEquals(ThreadCursor.Number(3), posts.next)
+        assertEquals(null, posts.prev)
+    }
+
+    @Test
+    fun `the server's pick is asked for from page 1`() = runTest {
+        respond(data(listOf(post(1, 1, lz), post(500, 0))).copy(pb_sort_info = sorts(2, 0, 1)))
+
+        val page = repository.page(ThreadQuery(9_000, sort = ThreadSort.Hottest), ThreadCursor.first())
+        assertEquals(listOf(500L), page.posts.items.map { it.id })
+        assertTrue(page.hasPick)
+        coVerify { remote.page(9_000, page = 1, postId = 0, sortType = 2, any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a thread the server has no pick for goes on oldest first`() = runTest {
+        respond(data(listOf(post(1, 1, lz), post(2, 2), post(500, 0))).copy(pb_sort_info = sorts(0, 1)))
+        val query = ThreadQuery(9_000, sort = ThreadSort.Hottest)
+
+        val page = repository.page(query, ThreadCursor.first())
+        assertEquals(listOf(2L), page.posts.items.map { it.id })
+        assertFalse(page.hasPick)
+
+        repository.page(query, page.posts.next!!)
+        coVerify { remote.page(9_000, page = 2, postId = 0, sortType = 0, any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    private fun sorts(vararg types: Int) = types.map { PbSortType(sort_type = it) }
 
     @Test
     fun `an author id of 0 falls back to the author's own id`() = runTest {

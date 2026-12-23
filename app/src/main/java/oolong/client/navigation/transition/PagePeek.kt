@@ -72,6 +72,13 @@ class PagePeek {
     var releaseSpeed = 0f
         internal set
 
+    /**
+     * Whether the page on top shrinks toward the finger by itself; not when the peek is the start
+     * of the page shrinking back into what it opened out of.
+     */
+    var drawsItself by mutableStateOf(true)
+        internal set
+
     /** The page on top while it rests with nothing moving; only such a page can be peeked past. */
     internal var restingKey: Any? by mutableStateOf(null)
 
@@ -85,6 +92,7 @@ class PagePeek {
         releaseSpeed = 0f
         edge = if (swipeEdge == NavigationEvent.EDGE_RIGHT) NavigationEvent.EDGE_RIGHT else NavigationEvent.EDGE_LEFT
         amount = 0f
+        drawsItself = true
     }
 
     /** Lets the page underneath go once a peek called off has settled back. */

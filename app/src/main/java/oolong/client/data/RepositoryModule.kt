@@ -9,11 +9,13 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
 import oolong.client.arch.ApplicationScope
 import oolong.client.arch.query.QueryClient
 import oolong.client.data.account.AccountOwnProfileCache
@@ -36,15 +38,26 @@ import oolong.client.data.history.AccountHistoryOwner
 import oolong.client.data.history.DatabaseThreadHistory
 import oolong.client.data.history.HistoryOwner
 import oolong.client.data.history.ThreadHistory
+import oolong.client.data.post.OwnThread
+import oolong.client.data.post.OwnThreads
 import oolong.client.data.post.PosterName
+import oolong.client.data.privatemessage.AccountUid
+import oolong.client.data.privatemessage.ImServer
+import oolong.client.data.privatemessage.PrivateMessagePictures
+import oolong.client.data.privatemessage.PrivateMessageServer
 import oolong.client.data.settings.SettingKeys
 import oolong.client.data.settings.Settings
 import oolong.client.data.thread.EmoticonRegistry
 import oolong.client.data.thread.SubPostSort
 import oolong.client.data.thread.SubPostSortStore
+import oolong.client.data.thread.ThreadSort
+import oolong.client.data.thread.ThreadSortDefault
 import oolong.client.data.web.WebSessions
 import oolong.client.diagnostics.FileRecentResponses
 import oolong.client.diagnostics.RecentResponses
+import oolong.core.network.im.ImRemoteDataSource
+import oolong.core.network.upload.UploadRemoteDataSource
+import oolong.core.network.user.UserRemoteDataSource
 import java.io.File
 import javax.inject.Singleton
 
@@ -83,6 +96,13 @@ abstract class RepositoryModule {
             ActivityThreadFilter { settings[SettingKeys.BlockActivity] }
 
         @Provides
+        fun provideThreadSortDefault(settings: Settings): ThreadSortDefault =
+            ThreadSortDefault {
+                val value = settings[SettingKeys.ThreadSort].toIntOrNull()
+                ThreadSort.entries.firstOrNull { it.value == value } ?: ThreadSort.OldestFirst
+            }
+
+        @Provides
         fun provideSubPostSortStore(settings: Settings): SubPostSortStore = object : SubPostSortStore {
             override var sort: SubPostSort
                 get() = SubPostSort.of(settings[SettingKeys.SubPostSort])
@@ -116,6 +136,14 @@ abstract class RepositoryModule {
             FileRecentResponses(RecentResponses.dir(context))
 
         @Provides
+        fun provideOwnThreads(remote: UserRemoteDataSource, accounts: AccountRepository): OwnThreads = OwnThreads {
+            val uid = accounts.current.value?.uid?.toLongOrNull() ?: return@OwnThreads emptyList()
+            remote.posts(uid, page = 1, threads = true).post_list.map {
+                OwnThread(threadId = it.thread_id, forumId = it.forum_id, title = it.title, time = it.create_time.toLong())
+            }
+        }
+
+        @Provides
         fun providePosterName(accounts: AccountRepository): PosterName = PosterName { accounts.current.value?.nameShow }
 
         /** The app's cache, emptied when the account changes, since what it holds is as that account sees it. */
@@ -130,5 +158,23 @@ abstract class RepositoryModule {
 
         @Provides
         fun provideEmoticonRegistry(): EmoticonRegistry = EmoticonRegistry(EmoticonManager::registerEmoticon)
+
+        @Provides
+        @Singleton
+        fun providePrivateMessagePictures(@ApplicationContext context: Context) = PrivateMessagePictures(context)
+
+        @Provides
+        @Singleton
+        fun providePrivateMessageServer(remote: ImRemoteDataSource, uploads: UploadRemoteDataSource): PrivateMessageServer = ImServer(remote, uploads)
+
+        @Provides
+        @Singleton
+        fun provideAccountUid(@ApplicationScope scope: CoroutineScope, accounts: AccountRepository): AccountUid =
+            object : AccountUid {
+                override val uid = accounts.current.map { it?.uid?.toLongOrNull() }
+                    .stateIn(scope, SharingStarted.Eagerly, accounts.current.value?.uid?.toLongOrNull())
+
+                override val all = accounts.accounts.map { list -> list.mapNotNull { it.uid.toLongOrNull() }.toSet() }.distinctUntilChanged()
+            }
     }
 }

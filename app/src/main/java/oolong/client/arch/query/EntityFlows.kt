@@ -2,6 +2,7 @@ package oolong.client.arch.query
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.onEach
 
@@ -19,11 +20,13 @@ fun <T> Flow<T>.withLatestEntities(client: QueryClient, normalize: Normalize<T>)
     val values = onEach { value ->
         val taken = Taker().apply { normalize(value) }.entities
         val changed = taken.filter { (key, entity) -> stored[key] != entity }
+        stored.keys.retainAll(taken.keys)
         stored.putAll(changed)
-        if (changed.isNotEmpty()) client.hold(holder, changed)
+        client.holdKeys(holder, changed, taken.keys)
     }
     try {
-        combine(values, client.entityChanges) { value, _ -> client.latest(listOf(value), normalize).single() }
+        combine(values, client.entityChangesFor(holder)) { value, _ -> client.latest(listOf(value), normalize).single() }
+            .distinctUntilChanged()
             .collect { emit(it) }
     } finally {
         client.release(holder)

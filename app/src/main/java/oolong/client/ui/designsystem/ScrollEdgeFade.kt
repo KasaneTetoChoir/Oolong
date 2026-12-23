@@ -45,8 +45,11 @@ fun Modifier.scrollEdgeFade(scroll: ScrollState, width: Dp = ScrollEdgeFadeWidth
                 }
             }
         }
-        // Erasing needs a layer of its own, else it would cut through what is under the row too
-        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        // Erasing needs a layer of its own, else it would cut through what is under the row too;
+        // skip the offscreen FBO when neither edge is faded
+        .graphicsLayer {
+            compositingStrategy = if (start > 0f || end > 0f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+        }
         .drawWithContent {
             drawContent()
             val fade = width.toPx().coerceAtMost(size.width / 3)

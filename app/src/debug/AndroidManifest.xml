@@ -13,5 +13,11 @@
             android:name=".debug.WidgetPreviewExport"
             android:exported="true"
             tools:ignore="ExportedReceiver" />
+
+        <!-- Reads the private message server; see ImProbe -->
+        <receiver
+            android:name=".debug.ImProbe"
+            android:exported="true"
+            tools:ignore="ExportedReceiver" />
     </application>
 </manifest>

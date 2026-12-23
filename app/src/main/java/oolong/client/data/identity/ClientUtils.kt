@@ -2,15 +2,14 @@ package oolong.client.data.identity
 
 import android.content.Context
 import android.os.Build
+import android.util.Log
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.firstOrNull
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import oolong.client.App
 import oolong.client.data.identity.legacyAccountRemoteDataSource
 import oolong.client.data.settings.dataStore
@@ -33,27 +32,26 @@ object ClientUtils {
     private val context: Context
         get() = contextWeakReference.get() ?: App.INSTANCE
 
+    @Volatile
     var clientId: String? = null
+
+    @Volatile
     var sampleId: String? = null
+
+    @Volatile
     var baiduId: String? = null
+
+    @Volatile
     var activeTimestamp: Long = System.currentTimeMillis()
 
     fun init(context: Context) {
         contextWeakReference = WeakReference(context)
         CoroutineScope(Dispatchers.IO).launch {
-            clientId = withContext(Dispatchers.IO) {
-                context.dataStore.data.map { it[clientIdKey] }.firstOrNull()
-            }
-            sampleId = withContext(Dispatchers.IO) {
-                context.dataStore.data.map { it[sampleIdKey] }.firstOrNull()
-            }
-            baiduId = withContext(Dispatchers.IO) {
-                context.dataStore.data.map { it[baiduIdKey] }.firstOrNull()
-            }
-            activeTimestamp = withContext(Dispatchers.IO) {
-                context.dataStore.data.map { it[activeTimestampKey] }.firstOrNull()
-                    ?: System.currentTimeMillis()
-            }
+            val prefs = context.dataStore.data.firstOrNull()
+            clientId = prefs?.get(clientIdKey)
+            sampleId = prefs?.get(sampleIdKey)
+            baiduId = prefs?.get(baiduIdKey)
+            activeTimestamp = prefs?.get(activeTimestampKey) ?: System.currentTimeMillis()
             sync(context)
         }
     }
@@ -94,10 +92,13 @@ object ClientUtils {
         )
         runCatching { legacyAccountRemoteDataSource.sync(info) }
             .onSuccess {
-                clientId = it.client.clientId
-                sampleId = it.wlConfig.sampleId
-                save(context, it.client.clientId, it.wlConfig.sampleId)
+                val newClientId = it.client.clientId
+                val newSampleId = it.wlConfig.sampleId
+                val changed = newClientId != clientId || newSampleId != sampleId
+                clientId = newClientId
+                sampleId = newSampleId
+                if (changed) save(context, newClientId, newSampleId)
             }
-            .onFailure { it.printStackTrace() }
+            .onFailure { Log.w("ClientUtils", "Failed to sync client id", it) }
     }
 }

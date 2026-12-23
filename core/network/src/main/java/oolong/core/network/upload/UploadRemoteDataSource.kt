@@ -9,7 +9,8 @@ import oolong.core.network.form.signedParams
 
 /** The watermark the server adds to an uploaded picture. */
 enum class PictureWatermark(val type: String) {
-    NONE("0"),
+    /** Said outright: left out, or as 0, the server puts the user's name on. */
+    NONE("3"),
     USER_NAME("1"),
     FORUM_NAME("2"),
 }

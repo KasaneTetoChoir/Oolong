@@ -25,6 +25,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -100,6 +101,7 @@ fun PullRefresh(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     indicatorTop: Dp = 0.dp,
+    indicatorColor: Color = ExtendedTheme.colors.emphasis,
     endPull: EndPull = EndPull.None,
     revealUnpulled: Boolean = false,
     result: String? = null,
@@ -224,7 +226,7 @@ fun PullRefresh(
                 content()
             }
         }
-        RefreshIndicator(state, refreshing, indicatorTop, refreshPx, reveal = { reveal.value })
+        RefreshIndicator(state, refreshing, indicatorTop, indicatorColor, refreshPx, reveal = { reveal.value })
         shownResult?.let { text ->
             ResultCapsule(
                 text = text,
@@ -290,11 +292,11 @@ private fun BoxScope.RefreshIndicator(
     state: PullState,
     refreshing: Boolean,
     top: Dp,
+    color: Color,
     refreshPx: Float,
     reveal: () -> Float,
 ) {
     val haptics = rememberHaptics()
-    val color = ExtendedTheme.colors.emphasis
     val armed by remember(refreshPx) { derivedStateOf { state.offset >= refreshPx } }
     val bump = remember { Animatable(1f) }
     // Felt both ways: going back under the threshold is as much a choice as going over it

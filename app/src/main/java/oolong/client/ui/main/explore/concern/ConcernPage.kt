@@ -25,6 +25,7 @@ import oolong.client.ui.components.FeedCard
 import oolong.client.ui.components.KeepTopThroughRefresh
 import oolong.client.ui.components.ListInLayout
 import oolong.client.ui.components.LoadMoreEffect
+import oolong.client.ui.components.feedContentType
 import oolong.client.ui.components.listInLayout
 import oolong.client.ui.components.loadMoreFooter
 import oolong.client.ui.designsystem.Container
@@ -91,7 +92,11 @@ fun ConcernScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.fillMaxWidth().listInLayout(listInLayout),
             ) {
-                itemsIndexed(items = list.items, key = { _, item -> item.thread.id }) { index, item ->
+                itemsIndexed(
+                    items = list.items,
+                    key = { _, item -> item.thread.id },
+                    contentType = { _, item -> item.thread.feedContentType() },
+                ) { index, item ->
                     Container {
                         BlockableContent(
                             block = item.block,
@@ -101,6 +106,7 @@ fun ConcernScreen(
                                 FeedCard(
                                     thread = item.thread,
                                     showReplyTime = true,
+                                    markRead = true,
                                     onClick = events.onOpen,
                                     onClickReply = events.onOpenReplies,
                                     onAgree = events.onAgree,

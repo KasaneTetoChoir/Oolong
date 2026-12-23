@@ -1,5 +1,7 @@
 package oolong.client.ui.components
 
+import oolong.client.media.avatarName
+import oolong.client.media.pictureName
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull

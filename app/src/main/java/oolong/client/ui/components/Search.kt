@@ -281,6 +281,7 @@ fun SearchThreadItem(
                 showAbstract = item.content.isNotBlank(),
                 maxLines = 2,
                 highlightKeywords = (searchKeyword?.split(" ") ?: emptyList()).toImmutableList(),
+                read = rememberReadMark(item.threadId) != null,
             )
             val thread = item.thread
             val quoted = item.quoted
@@ -332,8 +333,8 @@ fun SearchThreadItem(
                 forum = {
                     if (!hideForum && item.forumName.isNotEmpty()) {
                         ForumInfoChip(
-                            imageUriProvider = { item.forumAvatar },
-                            nameProvider = { item.forumName }
+                            imageUri = item.forumAvatar,
+                            name = item.forumName,
                         ) {
                             onForumClick(item.forumName)
                         }

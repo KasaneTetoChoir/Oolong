@@ -11,6 +11,7 @@ import androidx.compose.material.darkColors
 import androidx.compose.material.lightColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -293,8 +294,8 @@ fun TiebaLiteTheme(
 @Composable
 private fun ThemedContent(extendedColors: ExtendedColors, content: @Composable () -> Unit) {
     val reduceMotion = rememberReduceMotion()
-    // Read as springs are made, which happens in composition, so set before anything below is composed
-    Motion.bounceless = reduceMotion
+    // Kept in sync after composition commits so non-composable Motion.* factories respect the setting
+    SideEffect { Motion.bounceless = reduceMotion }
     val colors = getColorPalette(extendedColors)
 
     // The system's text size, or the app's own in its place

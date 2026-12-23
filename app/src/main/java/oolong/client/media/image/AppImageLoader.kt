@@ -9,7 +9,7 @@ import coil3.intercept.Interceptor
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.OkHttpClient
+import oolong.client.data.identity.SharedOkHttp
 import oolong.client.data.offline.OfflineFiles
 
 /**
@@ -24,7 +24,7 @@ import oolong.client.data.offline.OfflineFiles
  * answer counts as a failure instead.
  */
 fun newAppImageLoader(context: Context): ImageLoader {
-    val client = OkHttpClient.Builder()
+    val client = SharedOkHttp.client.newBuilder()
         .addInterceptor { chain ->
             val agent = System.getProperty("http.agent")
             val request = if (agent.isNullOrEmpty()) chain.request() else chain.request().newBuilder().header("User-Agent", agent).build()
@@ -41,17 +41,21 @@ fun newAppImageLoader(context: Context): ImageLoader {
             // A picture saved with a thread is read from its file, whatever address asks for it
             add(
                 Interceptor { chain ->
-                    val saved = (chain.request.data as? String)?.let { OfflineFiles.picture(context, it) }
+                    val url = chain.request.data as? String
+                    val saved = url?.let { OfflineFiles.findPicture(context, it) }
                     if (saved == null) chain.proceed() else chain.withRequest(chain.request.newBuilder().data(saved).build()).proceed()
                 },
             )
             add(
                 Interceptor { chain ->
                     val key = (chain.request.data as? String)?.let(::diskCacheKey)
-                    if (key == null || chain.request.diskCacheKey != null) {
+                    if (key == null || (chain.request.diskCacheKey != null && chain.request.memoryCacheKey != null)) {
                         chain.proceed()
                     } else {
-                        chain.withRequest(chain.request.newBuilder().diskCacheKey(key).build()).proceed()
+                        val builder = chain.request.newBuilder()
+                        if (chain.request.diskCacheKey == null) builder.diskCacheKey(key)
+                        if (chain.request.memoryCacheKey == null) builder.memoryCacheKey(key)
+                        chain.withRequest(builder.build()).proceed()
                     }
                 },
             )

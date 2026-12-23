@@ -17,6 +17,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -72,6 +73,12 @@ fun ProvideShouldLoad(
     }
 }
 
+/**
+ * A horizontal pager whose pages load only while in view, and keep what they remember while out
+ * of it: their scroll stays where it was when the page they are on is left for another and come
+ * back to. The pager's own keeping holds on to it only until the page is saved, as on opening a
+ * page over it, which drops all but the pages in view.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LazyLoadHorizontalPager(
@@ -92,6 +99,7 @@ fun LazyLoadHorizontalPager(
     ),
     pageContent: @Composable PagerScope.(page: Int) -> Unit,
 ) {
+    val pages = rememberSaveableStateHolder()
     HorizontalPager(
         state = state,
         modifier = modifier,
@@ -110,7 +118,7 @@ fun LazyLoadHorizontalPager(
             shouldLoad = it == state.currentPage
         ) {
             Box(modifier = Modifier.pagerPageFocus(showing = it == state.currentPage), propagateMinConstraints = true) {
-                pageContent(it)
+                pages.SaveableStateProvider(key?.invoke(it) ?: it) { pageContent(it) }
             }
         }
     }

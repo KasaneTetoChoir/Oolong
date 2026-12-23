@@ -49,7 +49,7 @@ fun Button(
     enabled: Boolean = true,
     minHeight: Dp = Dimens.ButtonHeight,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
-    elevation: ButtonElevation? = ButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+    elevation: ButtonElevation? = null,
     shape: Shape = Corners.full,
     border: BorderStroke? = null,
     colors: ButtonColors = ButtonDefaults.buttonColors(

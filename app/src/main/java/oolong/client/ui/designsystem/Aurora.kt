@@ -1,7 +1,7 @@
 package oolong.client.ui.designsystem
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
@@ -66,21 +67,25 @@ class AuroraState(spread: Float = 1f) {
 @Composable
 fun Aurora(state: AuroraState, modifier: Modifier = Modifier, dark: Boolean = ExtendedTheme.colors.isNightMode) {
     val palette = if (dark) AuroraDark else AuroraLight
-    Canvas(modifier) {
-        drawRect(palette.background)
-        drawAuroraLight(state, Rect(Offset.Zero, size), dark)
-        // The edges stay quiet; fading from the ground's own colour keeps them from turning grey
-        val edge = if (dark) Color.Black.copy(alpha = .45f) else palette.background.copy(alpha = .85f)
-        drawRect(
-            Brush.radialGradient(
+    Spacer(
+        modifier.drawWithCache {
+            // The edges stay quiet; fading from the ground's own colour keeps them from turning grey
+            val edge = if (dark) Color.Black.copy(alpha = .45f) else palette.background.copy(alpha = .85f)
+            val vignette = Brush.radialGradient(
                 0f to edge.copy(alpha = 0f),
                 .25f to edge.copy(alpha = 0f),
                 1f to edge,
                 center = Offset(size.width / 2, size.height * .46f),
                 radius = size.height * .8f,
-            ),
-        )
-    }
+            )
+            val area = Rect(Offset.Zero, size)
+            onDrawBehind {
+                drawRect(palette.background)
+                drawAuroraLight(state, area, dark)
+                drawRect(vignette)
+            }
+        },
+    )
 }
 
 /**

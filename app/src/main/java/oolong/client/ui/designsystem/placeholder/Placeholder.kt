@@ -34,6 +34,7 @@ import androidx.compose.material.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +58,8 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.platform.debugInspectorInfo
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.core.designsystem.theme.LocalReduceMotion
 import oolong.core.designsystem.theme.Motion
@@ -165,9 +168,10 @@ fun Modifier.placeholder(
         targetValueByState = { placeholderVisible -> if (placeholderVisible) 0f else 1f }
     )
 
-    // A shine sweeping over and over is held still with motion reduced
+    // A shine sweeping over and over is held still with motion reduced or when paused in background
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     val animationSpec = highlight?.animationSpec?.takeUnless { LocalReduceMotion.current }
-    if (animationSpec != null && (visible || placeholderAlpha >= 0.01f)) {
+    if (animationSpec != null && (visible || placeholderAlpha >= 0.01f) && lifecycleState.isAtLeast(Lifecycle.State.RESUMED)) {
         val infiniteTransition = rememberInfiniteTransition(label = "placeholder_highlight")
         highlightState.value = infiniteTransition.animateFloat(
             initialValue = 0f,

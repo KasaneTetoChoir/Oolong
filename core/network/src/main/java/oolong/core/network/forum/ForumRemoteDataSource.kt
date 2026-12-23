@@ -69,15 +69,12 @@ class ForumRemoteDataSource(
      *
      * The forum name goes percent-encoded, both in the request and in a `forum_name` header.
      *
-     * @param forumId the forum's id; 0, with no [tab], for the forum page opening on the tab the
-     *   forum picks
-     * @param tab the tab to load, or null for the one the forum opens on
+     * @param forumId the forum's id, or 0 until a page has told it
+     * @param tab the tab to load, or null for the one the server picks, mostly the hot threads'
      * @param page page number, from 1
      * @param loadType 1 for the first page or a refresh, 2 for the next page
      * @param sortType the tab's order, as its sort menu offers them; -1 for the tab's own
      * @param goodClassId the class of good threads to load, 0 for all of them
-     * @param firstGet for a first page loaded twice at once, as the forum page opens: which of the
-     *   two this is, the quick one with the pinned threads or the full one
      * @param commonInfo what the forum's last page gave to send back, `frs_common_info`
      * @param shownThreads how many threads the list shows above this page, for loading more
      */
@@ -89,7 +86,6 @@ class ForumRemoteDataSource(
         loadType: Int,
         sortType: Int,
         goodClassId: Int = 0,
-        firstGet: FirstGet = FirstGet.None,
         commonInfo: String = "",
         shownThreads: Int = 0,
     ): FrsPageResponseData {
@@ -103,9 +99,8 @@ class ForumRemoteDataSource(
                 ad_context_list = "",
                 ad_ext_params = FrsAds.extParams(preThreads = if (more) shownThreads else 0, requestType = if (more) 1 else 0),
                 ad_external_info = "",
-                // The quick half of a first page asks for no adverts; every other page as if none were seen
-                ad_param = if (firstGet == FirstGet.Less) AdParam(load_count = 0, refresh_count = 0, yoga_lib_version = "")
-                else AdParam(load_count = 0, refresh_count = 1, yoga_lib_version = ""),
+                // As if no adverts were seen
+                ad_param = AdParam(load_count = 0, refresh_count = 1, yoga_lib_version = ""),
                 app_pos = commonParams.appPos(),
                 app_transmit_data = FrsAds.transmitData(device),
                 call_from = FrsEntry.CallFrom,
@@ -116,10 +111,10 @@ class ForumRemoteDataSource(
                 ctime = 0,
                 data_size = 0,
                 default_sort_type = 0,
-                first_get_less_data = if (firstGet == FirstGet.Less) 1 else 0,
-                first_get_normal_data = if (firstGet == FirstGet.Normal) 1 else 0,
-                forum_id = if (tab == null) 0 else forumId,
-                frs_common_info = if (tab == null) "" else commonInfo,
+                first_get_less_data = 0,
+                first_get_normal_data = 0,
+                forum_id = forumId,
+                frs_common_info = commonInfo,
                 frs_tab_type_default = "",
                 has_ad_bear = 0,
                 hot_thread_id = 0,
@@ -277,6 +272,3 @@ data class FrsTab(val id: Int, val type: Int, val name: String, val general: Boo
         const val VideoType = 100
     }
 }
-
-/** Which half of a first page loaded twice at once a frs/page request is. */
-enum class FirstGet { None, Less, Normal }

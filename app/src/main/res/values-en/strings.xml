@@ -44,17 +44,22 @@
     <string name="title_pure_read">Reader</string>
     <string name="tip_login">Sign in to view</string>
     <string name="text_loading">Loading…</string>
-    <string name="title_sort">Newest first</string>
+    <string name="title_sort">Order</string>
+    <string name="sort_hottest">Top</string>
+    <string name="sort_oldest_first">Oldest first</string>
+    <string name="sort_newest_first">Newest first</string>
     <string name="title_see_lz">OP only</string>
     <string name="title_collect_on">Unsave</string>
     <string name="title_reply">Reply</string>
     <string name="title_account_manage">Accounts</string>
     <string name="title_block_settings">Hidden content</string>
     <string name="toast_reply_success_default">Sent</string>
+    <string name="button_view">View</string>
     <string name="toast_reply_success">Sent, +%s XP</string>
     <string name="title_main">Home</string>
     <string name="title_jump_page">Go to page</string>
     <string name="tip_jump_page">Page %1$d of %2$d</string>
+    <string name="tip_total_pages">%d pages</string>
     <string name="title_default">Oolong</string>
     <string name="title_my_collect">Saved</string>
     <string name="title_my_likes">Likes</string>
@@ -83,16 +88,31 @@
     <string name="title_at_me">Mentions</string>
     <string name="text_message_list_item_reply_my_thread">Replied to your thread: %1$s</string>
     <string name="title_reply_me">Replies</string>
-    <!-- The tabs of Messages -->
-    <string name="messages_tab_replies">Replies</string>
-    <string name="messages_tab_mentions">Mentions</string>
-    <string name="messages_tab_likes">Likes</string>
+    <string name="title_likes_me">Likes</string>
     <plurals name="text_likes_me">
         <item quantity="one">%1$d like · %2$s</item>
         <item quantity="other">%1$d likes · %2$s</item>
     </plurals>
     <string name="text_liked_one">Liked this · %1$s</string>
     <string name="text_liked_deleted">This was deleted</string>
+    <string name="title_private_chats">Chats</string>
+    <string name="title_new_fans">New followers</string>
+    <string name="private_chats_empty">No chats</string>
+    <string name="private_message_hint">Message</string>
+    <string name="private_message_send">Send</string>
+    <string name="private_message_sending">Sending</string>
+    <string name="private_message_resend">Send again</string>
+    <string name="private_message_send_failed">Not sent</string>
+    <string name="private_message_notice_risk">Sending messages from this app may get your account restricted</string>
+    <string name="private_message_picture">[Picture]</string>
+    <string name="private_message_voice">[Voice]</string>
+    <string name="private_message_unsupported">Message not supported yet</string>
+    <string name="private_message_picture_unreadable">Can\'t read this picture</string>
+    <string name="private_message_me">Me</string>
+    <string name="private_message_read">Read</string>
+    <string name="private_chat_delete">Delete chat</string>
+    <string name="private_chat_delete_confirm">Delete the chat with %1$s?</string>
+    <string name="private_chat_delete_note">Its messages and pictures are removed from this device and cannot be recovered.</string>
     <string name="title_send_to_desktop">Add to home screen</string>
     <string name="toast_send_to_desktop_success">Shortcut requested</string>
     <string name="toast_send_to_desktop_failed">Couldn\'t create shortcut: %1$s</string>
@@ -172,6 +192,7 @@
     <string name="title_start_app_permission">Allow %1$s to open %2$s?</string>
     <string name="name_multi_app">an app</string>
     <string name="settings_forum_single">Single-column forum list</string>
+    <string name="title_start_tab">Open on launch</string>
     <string name="title_hide_explore">Hide “Explore”</string>
     <string name="title_feed_auto_refresh">Refresh “Explore” on open</string>
     <string name="summary_feed_auto_refresh">Load new For you and Following threads when the app opens</string>
@@ -187,6 +208,7 @@
     <string name="video_save_failed">Couldn\'t save video</string>
     <string name="video_save_no_permission">Can\'t save videos without storage access</string>
     <string name="menu_copy">Copy</string>
+    <string name="menu_save_all_pictures">Save all images</string>
     <string name="button_load_new">Load latest</string>
     <string name="menu_top">Pin</string>
     <string name="menu_top_del">Unpin</string>
@@ -199,7 +221,7 @@
     <string name="title_top_forum">Pinned</string>
     <string name="title_settings_read_habit">Browsing</string>
     <string name="settings_collect_thread_see_lz">Open in OP-only view</string>
-    <string name="settings_collect_thread_desc_sort">Open newest first</string>
+    <string name="settings_thread_desc_sort">Open newest first</string>
     <plurals name="toast_feed_refresh">
         <item quantity="one">%1$d new update</item>
         <item quantity="other">%1$d new updates</item>
@@ -217,6 +239,11 @@
     <string name="menu_save_audio">Save audio</string>
     <string name="title_hot_message_list">Trending topics</string>
     <string name="toast_photo_saved">Saved to %1$s</string>
+    <plurals name="toast_saving_pictures">
+        <item quantity="one">Saving %1$d image</item>
+        <item quantity="other">Saving %1$d images</item>
+    </plurals>
+    <string name="toast_some_pictures_saved">Saved %1$d, couldn\'t save %2$d</string>
     <string name="title_settings_default_sort_type">Default sort</string>
     <string name="toast_load_failed">Couldn\'t load</string>
     <string name="button_undo">Undo</string>
@@ -236,9 +263,15 @@
     <string name="tip_permission_storage_download">Used to download files</string>
     <string name="title_show_both_username_and_nickname">Show username and nickname</string>
     <string name="title_sub_post_sort">Comment order</string>
+    <string name="title_thread_sort">Reply order</string>
     <string name="sub_post_sort_hot">Top</string>
     <string name="sub_post_sort_earliest">Oldest</string>
     <string name="title_hide_ip_location">Hide IP location</string>
+    <string name="title_mark_read_threads">Mark threads you’ve read</string>
+    <plurals name="new_replies">
+        <item quantity="one">%s new</item>
+        <item quantity="other">%s new</item>
+    </plurals>
     <string name="title_dialog_clip_board_tieba_url">Open link from clipboard?</string>
     <string name="subtitle_quick_preview_thread">%1$s · Replies: %2$s</string>
     <string name="subtitle_link">Web link</string>
@@ -246,8 +279,6 @@
     <string name="toast_save_pic_failed">Couldn\'t save the picture</string>
     <string name="toast_share_pic_failed">Couldn\'t share the picture</string>
     <string name="toast_share_unavailable">Couldn\'t share</string>
-    <string name="toast_newest_first">Newest first</string>
-    <string name="toast_oldest_first">Oldest first</string>
     <string name="toast_all_posts">All posts</string>
     <string name="title_translucent_theme_blur">Blur</string>
     <string name="title_select_color">Accent color</string>
@@ -514,6 +545,10 @@
         <item quantity="one">%d-day streak</item>
         <item quantity="other">%d-day streak</item>
     </plurals>
+    <plurals name="button_signed_in_days">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
     <string name="btn_search_in_forum">Search this forum</string>
     <string name="btn_more">More options</string>
     <string name="btn_preview">Preview</string>
@@ -527,6 +562,8 @@
     <string name="insert_emotions">Insert emoticon</string>
     <string name="send_reply">Send reply</string>
     <string name="insert_photo">Insert image</string>
+    <string name="insert_mention">Mention someone</string>
+    <string name="mention_role_floor">#%d</string>
     <string name="emoticon">Emoticon %s</string>
     <string name="title_dialog_oksign_battery_optimization">Ignore battery optimization</string>
     <string name="message_dialog_oksign_battery_optimization">Android 12 and later restrict starting services in the background. Turn off battery optimization for this app so that “Check in to all” can start on time.</string>
@@ -577,6 +614,8 @@
         <item quantity="one">View %d comment</item>
         <item quantity="other">View all %d comments</item>
     </plurals>
+    <string name="message_thread_last_read">You left off at #%d</string>
+    <string name="button_resume_reading">Resume</string>
     <string name="message_store_thread_update">Thread updated to #%d</string>
     <string name="menu_block">Hide</string>
     <string name="menu_block_user_item">User “%1$s”</string>
@@ -629,6 +668,10 @@
     <string name="rule_conditions">" of these conditions"</string>
     <string name="rule_and">" and "</string>
     <string name="rule_or">" or "</string>
+    <string name="rule_value_or">" or "</string>
+    <string name="rule_word_and">" and "</string>
+    <string name="rule_add_alternative">or</string>
+    <string name="rule_add_alternative_description">Add another value; either one matches</string>
     <string name="rule_not">"not "</string>
     <string name="rule_field_title_or_body">Title or body</string>
     <string name="rule_field_title">Title</string>
@@ -662,7 +705,7 @@
     <string name="rule_op_only">has only</string>
     <string name="rule_op_not_only">has more than</string>
     <string name="rule_hint_ip">Region</string>
-    <string name="rule_hint_name">Words in the name, separated by spaces</string>
+    <string name="rule_hint_name">Words the name has together, separated by spaces</string>
     <string name="rule_length_unit">characters</string>
     <string name="rule_level_down">One level lower</string>
     <string name="rule_level_up">One level higher</string>
@@ -708,7 +751,7 @@
     <string name="title_new_rule">New rule</string>
     <string name="title_edit_rule">Edit rule</string>
     <string name="rule_field_rule">Rule</string>
-    <string name="rule_hint_keyword">Keywords, separated by spaces</string>
+    <string name="rule_hint_keyword">Words that appear together, separated by spaces</string>
     <string name="rule_hint_regex">Regular expression</string>
     <string name="rule_hint_user">Username or nickname</string>
     <string name="rule_hint_forum">Forum name, without “吧”</string>
@@ -787,6 +830,42 @@
     <string name="reply_notice_dismiss">Don\'t show again</string>
     <string name="reply_official_client">Official app</string>
     <string name="reply_copied_for_official">Copied. You can paste it in the official app.</string>
+    <string name="title_new_thread">New thread</string>
+    <string name="new_thread_send">Post</string>
+    <string name="new_thread_sending">Posting</string>
+    <string name="new_thread_title_hint">Title</string>
+    <string name="new_thread_no_tab">No section</string>
+    <string name="new_thread_save_draft_title">Save as a draft?</string>
+    <string name="button_save_draft">Save draft</string>
+    <string name="button_dont_save">Don\'t save</string>
+    <string name="toast_draft_saved">Saved to Drafts</string>
+    <string name="title_drafts">Drafts</string>
+    <string name="drafts_empty">No drafts</string>
+    <string name="drafts_delete_title">Delete this draft?</string>
+    <string name="drafts_new_thread">New thread</string>
+    <string name="drafts_reply_to">Reply to %1$s</string>
+    <string name="drafts_reply_to_floor">Reply to #%1$d</string>
+    <string name="drafts_reply_to_thread">Reply to thread</string>
+    <string name="new_thread_content_hint">Content</string>
+    <string name="new_thread_tab">Section</string>
+    <string name="new_thread_notice_risk">Posting from this app may get the account restricted</string>
+    <string name="new_thread_refused">This forum isn\'t taking new threads</string>
+    <string name="new_thread_unknown">Couldn\'t confirm it was posted. Check the forum\'s latest threads before posting again</string>
+    <string name="new_thread_retry">Post again</string>
+    <string name="new_thread_place_at_cursor">Place at cursor</string>
+    <string name="new_thread_move_to_end">Move to end</string>
+    <string name="new_thread_visibility">Visibility</string>
+    <string name="new_thread_visibility_all">Everywhere</string>
+    <string name="new_thread_visibility_all_detail">In the forum and on your profile</string>
+    <string name="new_thread_visibility_hidden">Hidden on profile</string>
+    <string name="new_thread_visibility_hidden_detail">Others won\'t see it among your profile\'s threads</string>
+    <string name="new_thread_visibility_hidden_short">Hidden on profile</string>
+    <string name="new_thread_statement">Content declaration</string>
+    <string name="new_thread_statement_none">None</string>
+    <string name="new_thread_statement_ai">Contains AI-generated content</string>
+    <string name="new_thread_statement_original">Original work</string>
+    <string name="new_thread_statement_ai_short">AI content</string>
+    <string name="new_thread_statement_original_short">Original</string>
     <string name="reply_verify">Verify</string>
     <string name="title_captcha">Verification</string>
     <string name="reply_error_verification">Complete verification to send. Your text has been kept.</string>
@@ -834,7 +913,10 @@
     <string name="button_select_all">Select all</string>
     <string name="button_deselect_all">Deselect all</string>
     <string name="title_copy">Copy</string>
-    <string name="link_view_image">View image</string>
+    <plurals name="reply_pictures">
+        <item quantity="one">%1$d image</item>
+        <item quantity="other">%1$d images</item>
+    </plurals>
     <string name="desc_photo">Image</string>
     <plurals name="btn_open_photos">
         <item quantity="one">View image (%d)</item>
@@ -859,6 +941,26 @@
     <string name="title_profile_threads_tab">Threads %s</string>
     <string name="title_profile_posts_tab">Replies %s</string>
     <string name="title_profile_concern_forums_tab">Forums %s</string>
+    <string name="label_open_forum_member">View level in this forum</string>
+    <string name="forum_member_in">In %1$s</string>
+    <string name="forum_member_score">%1$d / %2$d XP</string>
+    <plurals name="forum_member_days">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+    <string name="forum_member_followed">Following</string>
+    <string name="forum_member_not_followed">Not following</string>
+    <string name="forum_member_this_forum">This forum</string>
+    <string name="forum_member_signed">Check-in streak</string>
+    <string name="forum_member_no_threads">No threads in this forum</string>
+    <plurals name="forum_member_thread_replies">
+        <item quantity="one">%s reply</item>
+        <item quantity="other">%s replies</item>
+    </plurals>
+    <plurals name="forum_member_thread_likes">
+        <item quantity="one">%s like</item>
+        <item quantity="other">%s likes</item>
+    </plurals>
     <string name="title_user_hide_post">This user\'s activity is hidden</string>
     <string name="menu_add_user_to_black_list">Hide this user</string>
     <string name="menu_add_user_to_white_list">Always show this user</string>
@@ -916,6 +1018,7 @@
     <string name="title_glass_clarity">Clarity</string>
     <string name="title_settings_predictive_back">Predictive back</string>
     <string name="title_settings_main_tab_swipe">Swipe between tabs</string>
+    <string name="title_settings_nav_bar_folds">Shrink the tab bar while scrolling</string>
     <string name="summary_settings_predictive_back">Preview the previous page while dragging the back gesture</string>
     <string name="title_settings_reduce_motion">Reduce motion</string>
     <string name="title_appearance">Appearance</string>

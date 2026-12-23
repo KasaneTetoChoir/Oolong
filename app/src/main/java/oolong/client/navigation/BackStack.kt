@@ -43,7 +43,7 @@ enum class Presentation { Page, Sheet }
 
 val Key.presentation: Presentation
     get() = when (this) {
-        is SubPostsSheetKey -> Presentation.Sheet
+        is SubPostsSheetKey, is ForumMemberSheetKey -> Presentation.Sheet
         else -> Presentation.Page
     }
 

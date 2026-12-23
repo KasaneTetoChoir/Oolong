@@ -201,11 +201,13 @@ object PageTransitions {
             )
             // The page coming back goes over the one going, so taps reach it at once: the one
             // going shrinks above everything, or, its origin gone meanwhile, the one coming back
-            // fades in over it instead ([PageOrigins.comebackAlpha])
+            // fades in over it instead ([PageOrigins.comebackAlpha]). Peeked, the page starts
+            // shrinking into its origin under the finger, and carries on into it once let go
             morph -> PageTransition(
                 { EnterTransition.None togetherWith ExitTransition.KeepUntilTransitionsFinished },
                 drive = drive(),
                 zIndex = 1f,
+                peekReach = if (peek) PeekMorphReach else 0f,
             )
             // An image taken along flies on its own, so the page only fades in and out around
             // it, in place: sliding as well would send the eye two ways at once
@@ -244,6 +246,9 @@ object PageTransitions {
             else -> PageTransition(transitionSpec(overlap, seeked()), drive(), zIndex = 1f)
         }
     }
+
+    /** How far into shrinking back into its origin a page goes at the furthest peek. */
+    private const val PeekMorphReach = 0.3f
 
     /** The page on top at the furthest peek: its scale, its shift toward the finger as a fraction of its width, and its corners. */
     private const val PeekScale = 0.9f
@@ -341,7 +346,7 @@ object PageTransitions {
                     if (key != null) {
                         Modifier.graphicsLayer {
                             alpha = origins?.comebackAlpha(key, transition.targetState == EnterExitState.Visible, covered()) ?: 1f
-                            val amount = if (peek != null && peek.topKey == key) peek.amount else 0f
+                            val amount = if (peek != null && peek.topKey == key && peek.drawsItself) peek.amount else 0f
                             if (amount > 0f) {
                                 val scale = 1f - (1f - PeekScale) * amount
                                 scaleX = scale

@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package tieba.im;
+
+option java_package = "oolong.core.network.protos.im";
+
+import "Im/ImError.proto";
+
+message CommitReceivedPmsgRequest {
+  CommitReceivedPmsgRequestData data = 1;
+}
+
+message CommitReceivedPmsgRequestData {
+  int64 groupId = 1;
+  int64 toUid = 2;
+  int32 msgType = 3;
+  int64 msgId = 4;
+}
+
+message CommitReceivedPmsgResponse {
+  ImError error = 1;
+  CommitReceivedPmsgResponseData data = 2;
+}
+
+message CommitReceivedPmsgResponseData {
+  int64 readMsgId = 1;
+  int64 groupId = 2;
+  int64 toUid = 3;
+  int32 toUserType = 4;
+}

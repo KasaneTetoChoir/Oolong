@@ -31,6 +31,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.pluralStringResource
@@ -46,11 +48,15 @@ import oolong.client.arch.LoadStatus
 import oolong.client.arch.PagerState
 import oolong.client.model.ForumSort
 import oolong.client.model.ForumTab
+import oolong.client.model.SharedThread
 import oolong.client.model.ThreadSummary
+import oolong.client.model.User
+import oolong.client.navigation.transition.PageOrigin
 import oolong.client.ui.components.BlockableContent
 import oolong.client.ui.components.FeedCard
 import oolong.client.ui.components.LoadMoreEffect
 import oolong.client.ui.components.loadMoreFooter
+import oolong.client.ui.components.rememberReadMark
 import oolong.client.ui.designsystem.MyLazyColumn
 import oolong.client.ui.designsystem.Reveal
 import oolong.client.ui.designsystem.VerticalDivider
@@ -92,12 +98,24 @@ internal fun ForumThreadList(
         else -> 1f
     }
     val items = list.items
-    val tops = remember(items) { items.filter { it.thread.isTop == true } }
-    val threads = remember(items) { items.filter { it.thread.isTop != true } }
+    val tops = remember(items) { items.filter { it.pinned } }
+    val threads = remember(items) { items.filterNot { it.pinned } }
     // One line alone is not worth folding
     val foldable = tops.size >= 2
     val folded = foldable && topsFolded
     val peeker = rememberThreadPeeker()
+    val onOpenThread = remember(onEvent) { { thread: ThreadSummary -> onEvent(ForumEvent.OpenThread(thread)) } }
+    val onOpenReplies = remember(onEvent) { { thread: ThreadSummary -> onEvent(ForumEvent.OpenReplies(thread)) } }
+    val onAgree = remember(onEvent, tab) { { thread: ThreadSummary -> onEvent(ForumEvent.Agree(tab, thread.id)) } }
+    val onOpenOrigin = remember(onEvent) { { origin: SharedThread -> onEvent(ForumEvent.OpenOriginThread(origin)) } }
+    val onOpenUser = remember(onEvent) { { user: User -> onEvent(ForumEvent.OpenUser(user.id)) } }
+    val onLongPress = remember(peeker) {
+        peeker?.let {
+            { thread: ThreadSummary, from: Rect, at: Offset, origin: PageOrigin ->
+                it.peek(thread, from, at, origin)
+            }
+        }
+    }
     // Threads ordered by their last reply tell when that was; any other list, when each was posted
     val showReplyTime = when (tab) {
         ForumTab.Latest -> sortType == ForumSort.REPLY_TIME
@@ -133,6 +151,7 @@ internal fun ForumThreadList(
                         Item(tops.first()) { thread ->
                             TopThreadItem(
                                 title = thread.topTitle,
+                                read = rememberReadMark(thread.id) != null,
                                 onClick = { onEvent(ForumEvent.OpenThread(thread)) },
                                 modifier = Modifier.fillMaxWidth(),
                                 toggle = if (foldable) {
@@ -147,6 +166,7 @@ internal fun ForumThreadList(
                                         Item(item) { thread ->
                                             TopThreadItem(
                                                 title = thread.topTitle,
+                                                read = rememberReadMark(thread.id) != null,
                                                 onClick = { onEvent(ForumEvent.OpenThread(thread)) },
                                                 modifier = Modifier.fillMaxWidth(),
                                             )
@@ -181,14 +201,15 @@ internal fun ForumThreadList(
                         }
                         FeedCard(
                             thread = thread,
-                            onClick = { onEvent(ForumEvent.OpenThread(it)) },
-                            onClickReply = { onEvent(ForumEvent.OpenReplies(it)) },
-                            onAgree = { onEvent(ForumEvent.Agree(tab, it.id)) },
-                            onClickShared = { onEvent(ForumEvent.OpenOriginThread(it)) },
-                            onClickUser = { onEvent(ForumEvent.OpenUser(it.id)) },
+                            onClick = onOpenThread,
+                            onClickReply = onOpenReplies,
+                            onAgree = onAgree,
+                            onClickShared = onOpenOrigin,
+                            onClickUser = onOpenUser,
                             showForum = false,
                             showReplyTime = showReplyTime,
-                            onLongPress = peeker?.let { { thread, from, at, origin -> it.peek(thread, from, at, origin) } },
+                            markRead = true,
+                            onLongPress = onLongPress,
                         )
                     }
                 }
@@ -260,6 +281,7 @@ private val ThreadSummary.topTitle: String get() = title.takeUnless { it.isBlank
 @Composable
 private fun TopThreadItem(
     title: String,
+    read: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     toggle: (@Composable () -> Unit)? = null,
@@ -275,6 +297,7 @@ private fun TopThreadItem(
         Text(
             text = title,
             style = MaterialTheme.typography.subtitle2,
+            color = if (read) ExtendedTheme.colors.textSecondary else Color.Unspecified,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),

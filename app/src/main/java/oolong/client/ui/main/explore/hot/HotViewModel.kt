@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import oolong.client.R
 import oolong.client.arch.LoadStatus
 import oolong.client.arch.MessageController
+import oolong.client.data.block.BlockMemo
 import oolong.client.data.block.BlockPlace
 import oolong.client.data.block.BlockRuleSource
 import oolong.client.data.block.BlockVerdict
@@ -86,14 +87,15 @@ class HotViewModel @Inject constructor(
         val opened: Boolean = false,
     )
 
+    private val blockedThreads = BlockMemo<RankedThread, HotThread>()
+
     val state: StateFlow<HotState> = combine(local, blockRuleSource.rules) { local, rules ->
+        val rawThreads = (local.threads[local.threadMeasure] ?: local.threads[local.shownThreadMeasure].takeIf { local.switchingThreads }).orEmpty()
         HotState(
             topics = local.topics.take(TopTopics).toImmutableList(),
             threadMeasure = local.threadMeasure,
             // The ranking switched from stays, dimmed, while the new one loads, so the page keeps its length
-            threads = (local.threads[local.threadMeasure] ?: local.threads[local.shownThreadMeasure].takeIf { local.switchingThreads }).orEmpty()
-                .map { HotThread(it, rules.check(it.thread, BlockPlace.Feeds)) }
-                .toImmutableList(),
+            threads = blockedThreads.map(rules, rawThreads) { HotThread(it, rules.check(it.thread, BlockPlace.Feeds)) },
             switchingThreads = local.switchingThreads,
             forumMeasure = local.forumMeasure,
             forums = (local.forums[local.forumMeasure] ?: local.forums[local.shownForumMeasure].takeIf { local.switchingForums })?.let { ranking ->

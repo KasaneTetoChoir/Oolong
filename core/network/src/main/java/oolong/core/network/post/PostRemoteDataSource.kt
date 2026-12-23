@@ -8,12 +8,19 @@ import oolong.core.network.TiebaServerException
 import oolong.core.network.form.signedParams
 import oolong.core.network.identity.SessionProvider
 import oolong.core.network.protobuf.ProtobufBody
+import oolong.core.network.protos.Anti
+import oolong.core.network.protos.PostAntiInfo
+import oolong.core.network.protos.VcodeInfo
 import oolong.core.network.protos.addPollPost.AddPollPostRequest
 import oolong.core.network.protos.addPollPost.AddPollPostRequestData
 import oolong.core.network.protos.addPost.AddPostRequest
 import oolong.core.network.protos.addPost.AddPostRequestData
 import oolong.core.network.protos.addPost.AddPostResponse
 import oolong.core.network.protos.addPost.AddPostResponseData
+import oolong.core.network.protos.addThread.AddThreadRequest
+import oolong.core.network.protos.addThread.AddThreadRequestData
+import oolong.core.network.protos.addThread.AddThreadResponse
+import oolong.core.network.protos.addThread.AddThreadResponseData
 import oolong.core.network.writeResponseError
 
 class PostRemoteDataSource(
@@ -62,10 +69,46 @@ class PostRemoteDataSource(
         response.error?.takeIf { it.error_code != 0 }?.let { throw TiebaServerException(it.error_code, it.error_msg, response) }
     }
 
+    /**
+     * Starts a thread. [data] carries the business fields; the common request, with `tbs`, is
+     * filled in here as for [addPost], whose pipeline this shares, and so is `ext`, which repeats
+     * whether the thread has pictures and is hidden from the profile.
+     *
+     * @param contentStatement what the author declares about the content, such as
+     * [ContentStatement.ORIGINAL]; null for nothing
+     */
+    suspend fun addThread(
+        data: AddThreadRequestData,
+        tbs: String? = null,
+        contentStatement: String? = null,
+    ): AddThreadResponseData {
+        val common = commonParams.protobuf(profile, includeTbs = true)
+            .let { if (tbs != null) it.copy(tbs = tbs) else it }
+        val ext = threadExt(
+            hasPictures = data.content.orEmpty().contains("#(pic,"),
+            hidden = data.is_hide == "1",
+            contentStatement = contentStatement,
+        )
+        val request = AddThreadRequest(data.copy(common = common, tbs = "", sig = "", bot_conf = data.bot_conf, ext = ext))
+        val fields = signedParams(commonParams.form(profile), withSig = false)
+        val response = try {
+            service.addThread(ProtobufBody(request, fields))
+        } catch (e: TiebaServerException) {
+            (e.response as? AddThreadResponse)?.data_?.let { check(it.info, it.anti_stat, it.anti, e.code, e.message.orEmpty(), e.response) }
+            throw e
+        }
+        response.data_.let { check(it?.info, it?.anti_stat, it?.anti, code = 0, message = "", response = response) }
+        return checkNotNull(response.data_)
+    }
+
     private fun checkResponse(response: AddPostResponse, code: Int, message: String) {
         val data = response.data_
-        data?.anti_stat?.tbs?.takeIf { it.isNotEmpty() }?.let(sessionProvider::updateTbs)
-        val info = data?.info
+        check(data?.info, data?.anti_stat, data?.anti, code, message, response)
+    }
+
+    /** Throws what a write's [code] and verification fields say went wrong, keeping a refreshed `tbs` first. */
+    private fun check(info: PostAntiInfo?, antiStat: Anti?, anti: VcodeInfo?, code: Int, message: String, response: Any?) {
+        antiStat?.tbs?.takeIf { it.isNotEmpty() }?.let(sessionProvider::updateTbs)
         val error = writeResponseError(
             code = code,
             message = message,
@@ -75,7 +118,7 @@ class PostRemoteDataSource(
                     !info?.vcode_md5.isNullOrEmpty() ->
                         CaptchaFields(info!!.vcode_md5, info.vcode_type, info.vcode_pic_url, info.vcode_extra)
 
-                    !data?.anti?.vcode_md5.isNullOrEmpty() -> data!!.anti!!.let {
+                    !anti?.vcode_md5.isNullOrEmpty() -> anti!!.let {
                         CaptchaFields(it.vcode_md5, it.vcode_type, it.vcode_pic_url, it.vcode_extra)
                     }
 
@@ -87,4 +130,19 @@ class PostRemoteDataSource(
         )
         if (error != null) throw error
     }
+}
+
+/** What an author may declare about a thread's content, as the server names it. */
+object ContentStatement {
+    const val ORIGINAL = "贴子原创声明"
+    const val AI_GENERATED = "贴子含AI内容"
+}
+
+/** The `ext` JSON of a new thread, written compactly with its keys in this order. */
+internal fun threadExt(hasPictures: Boolean, hidden: Boolean, contentStatement: String?): String = buildString {
+    append("{\"need_image\":").append(if (hasPictures) 1 else 0)
+    append(",\"is_hide\":").append(if (hidden) 1 else 0)
+    append(",\"need_follow_forum\":0")
+    if (contentStatement != null) append(",\"content_statement\":\"").append(contentStatement).append('"')
+    append('}')
 }

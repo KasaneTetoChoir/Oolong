@@ -8,7 +8,6 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,14 +17,15 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import oolong.client.arch.Actions
-import oolong.client.arch.ApplicationScope
+import oolong.client.data.draft.Draft
+import oolong.client.data.draft.DraftContent
+import oolong.client.data.draft.DraftRepository
+import oolong.client.data.draft.ReplyPlace
 import oolong.client.data.error.getErrorCode
 import oolong.client.data.post.CaptchaAnswer
 import oolong.client.data.post.PostRepository
 import oolong.client.data.post.PostedReply
 import oolong.client.data.post.ReplyTarget
-import oolong.client.database.DraftDao
-import oolong.client.database.DraftEntity
 import oolong.client.navigation.CaptchaKey
 import oolong.client.ui.captcha.CaptchaResults
 import oolong.client.ui.captcha.inApp
@@ -77,8 +77,7 @@ data class ReplyState(
 @HiltViewModel
 class ReplyViewModel @Inject constructor(
     private val repository: PostRepository,
-    private val drafts: DraftDao,
-    @ApplicationScope private val appScope: CoroutineScope,
+    private val drafts: DraftRepository,
 ) : ViewModel() {
     private val actions = Actions(viewModelScope)
     private val _state = MutableStateFlow(ReplyState())
@@ -129,16 +128,20 @@ class ReplyViewModel @Inject constructor(
 
     fun setOriginalImages(original: Boolean) = _state.update { it.copy(originalImages = original) }
 
-    /** The unsent reply saved under [hash], a hash of what it replies to. */
-    suspend fun draft(hash: String): String? = drafts.content(hash)
+    /** Pictures of a reply taken up again, in place of any picked. */
+    fun setImages(uris: List<String>) = _state.update { it.copy(images = uris.toImmutableList()) }
 
-    fun saveDraft(hash: String, text: String) {
-        appScope.launch { drafts.upsert(DraftEntity(hash, text)) }
-    }
+    /** The key the current account's draft of a reply to [target] is saved under. */
+    fun draftKey(target: ReplyTarget): String = drafts.replyKey(target)
 
-    fun deleteDraft(hash: String) {
-        appScope.launch { drafts.delete(hash) }
-    }
+    /** The draft saved under [key], if any. */
+    suspend fun draft(key: String): Draft? = drafts.get(key)
+
+    /** Saves the reply under [key], in the background; one with nothing in it is dropped. */
+    fun saveDraft(key: String, target: ReplyTarget, place: ReplyPlace, content: DraftContent.Reply) =
+        drafts.saveReplyLater(key, target, place, content)
+
+    fun deleteDraft(key: String) = drafts.deleteLater(key)
 
     /**
      * Uploads the picked pictures, if any, and posts [text] with them to [target]. What goes wrong

@@ -122,4 +122,24 @@ class WordPickerStateTest {
         PostContent.Image("1", persistentListOf(), "", 1, 1, false, 0),
         PostContent.Text(persistentListOf(TextSpan.Mention("@小林", 1L), TextSpan.Plain(" 你好"))),
     )
+
+    @Test
+    fun `a link is copied with its address, and searched for by what it shows`() {
+        val content = listOf(
+            PostContent.Text(
+                persistentListOf(
+                    TextSpan.Plain("看"),
+                    TextSpan.Link("安装包", url = "https://example.com/a.apk"),
+                    TextSpan.Plain("和"),
+                    TextSpan.Link("example.com/very...", url = "https://example.com/very/long"),
+                ),
+            ),
+        )
+        val state = WordPickerState(copyPieces(content))
+        assertEquals("看安装包 https://example.com/a.apk 和https://example.com/very/long", state.copied)
+        assertEquals("看安装包和example.com/very...", state.read)
+
+        state.toggle(state.pieces.single { it.text == "安装包" }.id)
+        assertEquals("安装包 https://example.com/a.apk", state.copied)
+    }
 }

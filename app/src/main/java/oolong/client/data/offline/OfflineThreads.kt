@@ -94,8 +94,10 @@ class OfflineThreads @Inject constructor(
 
     private val archives = Mutex()
 
-    /** Saved threads read back, each with the time it was last written, read again once it changes. */
-    private val read = HashMap<Long, Pair<Long, ArchivedThread>>()
+    /** Saved threads read back, bounded LRU (at most 3) so decoded pages don't accumulate in memory. */
+    private val read = object : LinkedHashMap<Long, Pair<Long, ArchivedThread>>(4, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Pair<Long, ArchivedThread>>?): Boolean = size > 3
+    }
 
     /** Whether [threadId] has pages saved to read. */
     suspend fun has(threadId: Long): Boolean = (dao.get(threadId)?.pages ?: 0) > 0

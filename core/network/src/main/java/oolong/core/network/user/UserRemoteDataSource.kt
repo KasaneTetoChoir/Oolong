@@ -57,11 +57,12 @@ class UserRemoteDataSource(
     }
 
     /**
-     * A page of the threads [uid] started, or with [threads] false of their replies.
+     * A page of the threads [uid] started, or with [threads] false of their replies, in every forum
+     * or only in [forumId].
      *
      * @param page page number, from 1
      */
-    suspend fun posts(uid: Long, page: Int, threads: Boolean): UserPostResponseData {
+    suspend fun posts(uid: Long, page: Int, threads: Boolean, forumId: Long? = null): UserPostResponseData {
         val request = UserPostRequest(
             UserPostRequestData(
                 uid = uid,
@@ -69,6 +70,7 @@ class UserRemoteDataSource(
                 is_thread = if (threads) 1 else 0,
                 need_content = 1,
                 pn = page,
+                forum_id = forumId,
                 common = commonParams.protobuf(protoProfile),
                 scr_w = device.screenWidth,
                 scr_h = device.screenHeight,
@@ -79,6 +81,12 @@ class UserRemoteDataSource(
             )
         )
         return checkNotNull(service.userPost(ProtobufBody(request, commonParams.stokenField())).data_)
+    }
+
+    /** How the user with [portrait] stands in forum [forumId]. */
+    suspend fun forumMember(portrait: String, forumId: Long): ForumMemberResponse {
+        val params = commonParams.form(formProfile) + listOf("forum_id" to forumId.toString(), "friend_portrait" to portrait.substringBefore('?'))
+        return formService.forumMember(signedFormBody(params, withSig = false))
     }
 
     /** A page (from 1) of the forums [uid] follows. */
@@ -105,6 +113,15 @@ class UserRemoteDataSource(
     suspend fun fans(uid: Long, page: Int): FansResponse {
         val params = commonParams.form(formProfile) + listOf("uid" to uid.toString(), "pn" to page.toString())
         return formService.fans(signedFormBody(params, withSig = false))
+    }
+
+    /** The users the account can mention whose names match [word], or those it follows when [word] is empty. */
+    suspend fun mentionable(word: String): MentionableResponse {
+        val params = commonParams.form(formProfile) + listOfNotNull(
+            word.takeIf { it.isNotEmpty() }?.let { "word" to it },
+            "rn" to "100",
+        )
+        return formService.mentionable(signedFormBody(params, withSig = false))
     }
 
     /** Follows the user of [portrait]; unlike unfollowing, this is sent with `sig`. */

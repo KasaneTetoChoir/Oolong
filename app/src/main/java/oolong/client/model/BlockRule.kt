@@ -145,13 +145,31 @@ enum class ContentKind { Link, Image, Video, Voice, Mention, Emoticon }
  */
 @Immutable
 data class FlatCondition(val all: Boolean, val tests: List<Test>) {
+    /**
+     * One row: [condition], or any of it and its [alternatives], which look at the same thing and
+     * judge it the same way, such as a forum name containing one word or another.
+     */
     @Immutable
-    data class Test(val condition: BlockRule.Condition, val negated: Boolean = false)
+    data class Test(
+        val condition: BlockRule.Condition,
+        val negated: Boolean = false,
+        val alternatives: List<BlockRule.Condition> = emptyList(),
+    ) {
+        /** [condition] and its [alternatives], in order. */
+        val values: List<BlockRule.Condition> get() = listOf(condition) + alternatives
+
+        /** [this] taking [values] instead, the first of them as its condition. */
+        fun withValues(values: List<BlockRule.Condition>) = copy(condition = values.first(), alternatives = values.drop(1))
+    }
 
     fun toCondition(): BlockRule.Condition {
-        val conditions = tests.map { if (it.negated) BlockRule.Condition.Not(it.condition) else it.condition }
+        val conditions = tests.map { test ->
+            val one = if (test.alternatives.isEmpty()) test.condition else BlockRule.Condition.AnyOf(test.values)
+            if (test.negated) BlockRule.Condition.Not(one) else one
+        }
         return when {
-            conditions.size == 1 -> conditions.single()
+            // A row with alternatives alone stays in a group of one, or it would read back as a row for each
+            conditions.size == 1 && tests.single().alternatives.isEmpty() -> conditions.single()
             all -> BlockRule.Condition.AllOf(conditions)
             else -> BlockRule.Condition.AnyOf(conditions)
         }
@@ -160,9 +178,18 @@ data class FlatCondition(val all: Boolean, val tests: List<Test>) {
 
 /** [this] as one level of tests, or null when it joins or turns around more than that. */
 fun BlockRule.Condition.flat(): FlatCondition? {
+    // Tests of one kind joined by or are one row with alternatives
+    fun alternatives(any: BlockRule.Condition.AnyOf): FlatCondition.Test? = any.conditions
+        .takeIf { tests -> tests.size > 1 && tests.first().alternativeKind != null && tests.all { it.alternativeKind == tests.first().alternativeKind } }
+        ?.let { tests -> FlatCondition.Test(tests.first(), alternatives = tests.drop(1)) }
+
     fun test(condition: BlockRule.Condition): FlatCondition.Test? = when (condition) {
-        is BlockRule.Condition.AllOf, is BlockRule.Condition.AnyOf -> null
-        is BlockRule.Condition.Not -> condition.condition.takeIf { it.isTest }?.let { FlatCondition.Test(it, negated = true) }
+        is BlockRule.Condition.AllOf -> null
+        is BlockRule.Condition.AnyOf -> alternatives(condition)
+        is BlockRule.Condition.Not -> when (val inner = condition.condition) {
+            is BlockRule.Condition.AnyOf -> alternatives(inner)?.copy(negated = true)
+            else -> inner.takeIf { it.isTest }?.let { FlatCondition.Test(it, negated = true) }
+        }
         else -> FlatCondition.Test(condition)
     }
     return when (this) {
@@ -171,6 +198,19 @@ fun BlockRule.Condition.flat(): FlatCondition? {
         else -> test(this)?.let { FlatCondition(true, listOf(it)) }
     }
 }
+
+/**
+ * Which tests may be alternatives in one row: those looking at the same thing and judging it the
+ * same way, by words or by name; null for the rest, as patterns, which have their own |.
+ */
+val BlockRule.Condition.alternativeKind: Any?
+    get() = when (this) {
+        is BlockRule.Condition.Text -> field.takeIf { pattern is BlockRule.Pattern.Words }
+        is BlockRule.Condition.AuthorName -> BlockRule.Condition.AuthorName::class.takeIf { pattern is BlockRule.Pattern.Words }
+        is BlockRule.Condition.ForumName -> BlockRule.Condition.ForumName::class.takeIf { pattern is BlockRule.Pattern.Words }
+        is BlockRule.Condition.User, is BlockRule.Condition.Forum, is BlockRule.Condition.Ip -> this::class
+        else -> null
+    }
 
 /** Whether [this] is a single test, not a joining or turning around of others. */
 val BlockRule.Condition.isTest: Boolean

@@ -145,6 +145,14 @@ class PostContentMappingTest {
     }
 
     @Test
+    fun `a link through the check page is mapped to the address it leads to`() {
+        assertEquals("https://example.com/a?b=1", realAddress("https://tieba.baidu.com/mo/q/checkurl?url=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1&urlrefer=x"))
+        assertEquals("https://example.com/", realAddress("http://tieba.baidu.com/mo/q/checkurl?url=http%3A%2F%2Fhttps%3A%2F%2Fexample.com%2F"))
+        assertEquals("https://example.com/", realAddress("https://example.com/"))
+        assertEquals("tiebaapp://router/portal", realAddress("tiebaapp://router/portal"))
+    }
+
+    @Test
     fun `a link whose text names another site says where it really goes`() {
         val check = "http://tieba.baidu.com/mo/q/checkurl?url=https%3A%2F%2Fexample.com%2Fa&urlrefer=x"
 

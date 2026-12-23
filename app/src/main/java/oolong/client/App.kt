@@ -1,13 +1,11 @@
 package oolong.client
 
 import android.app.Activity
-import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
-import android.os.Process
 import android.webkit.WebSettings
 import android.webkit.WebView
 import androidx.annotation.Keep
@@ -22,11 +20,17 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import com.github.gzuliyujiang.oaid.DeviceID
 import dagger.hilt.android.HiltAndroidApp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import oolong.client.arch.ApplicationScope
 import oolong.client.data.emoticon.EmoticonManager
 import oolong.client.data.history.Incognito
 import oolong.client.data.identity.ClientUtils
 import oolong.client.data.identity.OAIDGetter
 import oolong.client.data.legacy.LegacyImport
+import oolong.client.data.offline.OfflineFiles
 import oolong.client.data.settings.AppIconUtil
 import oolong.client.data.storage.AppStorage
 import oolong.client.diagnostics.CrashLogs
@@ -34,32 +38,27 @@ import oolong.client.diagnostics.RequestRecorder
 import oolong.client.media.image.newAppImageLoader
 import oolong.client.ui.appwidget.WidgetPreviews
 import oolong.client.ui.appwidget.WidgetUpdates
-import oolong.client.ui.appwidget.widgetEntryPoint
 import oolong.client.ui.designsystem.VoicePlayback
 import oolong.client.ui.designsystem.theme.ThemeUtil
 import oolong.client.util.packageInfo
-import kotlin.concurrent.thread
+import javax.inject.Inject
+import androidx.work.Configuration as WorkConfiguration
 
 @HiltAndroidApp
-class App : Application(), SingletonImageLoader.Factory {
-    @RequiresApi(api = 28)
-    private fun setWebViewPath(context: Context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val processName = getProcessName(context)
-            if (applicationContext.packageName != processName) { // 判断不等于默认进程名称
-                WebView.setDataDirectorySuffix(processName!!)
-            }
-        }
-    }
+class App : Application(), SingletonImageLoader.Factory, WorkConfiguration.Provider {
+    @Inject
+    @ApplicationScope
+    lateinit var appScope: CoroutineScope
 
-    private fun getProcessName(context: Context): String? {
-        val manager = context.getSystemService(ACTIVITY_SERVICE) as ActivityManager
-        for (processInfo in manager.runningAppProcesses) {
-            if (processInfo.pid == Process.myPid()) {
-                return processInfo.processName
-            }
+    override val workManagerConfiguration: WorkConfiguration
+        get() = WorkConfiguration.Builder().build()
+
+    @RequiresApi(api = 28)
+    private fun setWebViewPath() {
+        val processName = getProcessName()
+        if (applicationContext.packageName != processName) { // 判断不等于默认进程名称
+            WebView.setDataDirectorySuffix(processName)
         }
-        return null
     }
 
     override fun attachBaseContext(base: Context) {
@@ -84,22 +83,27 @@ class App : Application(), SingletonImageLoader.Factory {
         )
         Incognito.follow(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            setWebViewPath(this)
+            setWebViewPath()
         }
         // Before ClientUtils, whose sync request reads the install times set here
-        Config.init(this)
+        Config.init(this, appScope)
         ClientUtils.init(this)
-        AppIconUtil.setIcon(this)
         AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
         registerActivityLifecycleCallbacks(ThemeAndVoiceCallbacks)
-        registerActivityLifecycleCallbacks(OAIDGetter)
         EmoticonManager.attach(this)
-        thread {
+        appScope.launch(Dispatchers.IO) {
             EmoticonManager.init(this@App)
+            OfflineFiles.warmUp(this@App)
         }
-        thread { AppStorage.sweep(this@App) }
-        WidgetPreviews.publishOnce(this, widgetEntryPoint.applicationScope())
-        WidgetUpdates.follow(this, widgetEntryPoint.applicationScope())
+        // Defer non-critical background housekeeping past first-frame rendering so cold start
+        // doesn't contend on CPU cores, Binder IPCs, or Hilt/Room initialization.
+        appScope.launch(Dispatchers.IO) {
+            delay(STARTUP_DEFER_MILLIS)
+            AppIconUtil.setIcon(this@App)
+            AppStorage.sweep(this@App)
+            WidgetPreviews.publishOnce(this@App, appScope)
+            WidgetUpdates.follow(this@App, appScope)
+        }
     }
 
     /**
@@ -127,30 +131,56 @@ class App : Application(), SingletonImageLoader.Factory {
     fun mzNightModeUseOf(): Int = 2
 
     object Config {
+        @Volatile
         var inited: Boolean = false
 
+        @Volatile
         var isOAIDSupported: Boolean = false
+
+        @Volatile
         var statusCode: Int = -200
+
+        @Volatile
         var oaid: String = ""
+
+        @Volatile
         var encodedOAID: String = ""
+
+        @Volatile
         var isTrackLimited: Boolean = false
+
+        @Volatile
         var userAgent: String? = null
+
+        @Volatile
         var appFirstInstallTime: Long = 0L
+
+        @Volatile
         var appLastUpdateTime: Long = 0L
 
-        fun init(context: Context) {
+        fun init(context: Context, scope: CoroutineScope? = null) {
             if (!inited) {
-                isOAIDSupported = DeviceID.supportedOAID(context)
-                if (isOAIDSupported) {
-                    DeviceID.getOAID(context, OAIDGetter)
-                } else {
-                    statusCode = -200
-                    isTrackLimited = false
-                }
-                userAgent = loadWebViewUserAgent(context)
-                appFirstInstallTime = context.packageInfo.firstInstallTime
-                appLastUpdateTime = context.packageInfo.lastUpdateTime
+                val info = context.packageInfo
+                appFirstInstallTime = info.firstInstallTime
+                appLastUpdateTime = info.lastUpdateTime
                 inited = true
+                val appContext = context.applicationContext
+                val load = {
+                    val supported = DeviceID.supportedOAID(appContext)
+                    isOAIDSupported = supported
+                    if (supported) {
+                        DeviceID.getOAID(appContext, OAIDGetter)
+                    } else {
+                        statusCode = -200
+                        isTrackLimited = false
+                    }
+                    userAgent = loadWebViewUserAgent(appContext)
+                }
+                if (scope != null) {
+                    scope.launch(Dispatchers.IO) { load() }
+                } else {
+                    load()
+                }
             }
         }
 
@@ -183,6 +213,7 @@ class App : Application(), SingletonImageLoader.Factory {
 
     companion object {
         const val TAG = "App"
+        internal const val STARTUP_DEFER_MILLIS = 1_500L
 
         private val packageName: String
             get() = INSTANCE.packageName

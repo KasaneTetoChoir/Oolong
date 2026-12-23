@@ -1,0 +1,52 @@
+syntax = "proto3";
+
+package tieba.im;
+
+option java_package = "oolong.core.network.protos.im";
+
+import "Im/ImError.proto";
+import "Im/UpdateClientInfo.proto";
+
+message GetGroupMsgRequest {
+  string cuid = 1;
+  GetGroupMsgRequestData data = 2;
+}
+
+message GetGroupMsgRequestData {
+  repeated GroupLastId groupMids = 6;
+  string gettype = 7;
+}
+
+message GroupLastId {
+  int64 groupId = 1;
+  int64 lastMsgId = 2;
+}
+
+message GetGroupMsgResponse {
+  ImError error = 1;
+  GetGroupMsgResponseData data = 2;
+}
+
+message GetGroupMsgResponseData {
+  repeated GroupMsg groupInfo = 1;
+}
+
+message GroupMsg {
+  ImGroupInfo groupInfo = 1;
+  repeated ImMsgInfo msgList = 2;
+}
+
+message ImMsgInfo {
+  int64 msgId = 1;
+  /** The sender's id. */
+  int64 userId = 4;
+  /** 1 text; 7 a forum broadcast, JSON cards; 10 counters, JSON; 22 a read receipt. */
+  int32 msgType = 3;
+  /** Text, or JSON for the other types. */
+  string content = 5;
+  int32 createTime = 8;
+  ImUserInfo userInfo = 10;
+  int64 toUid = 11;
+  ImUserInfo toUserInfo = 12;
+  int64 recordId = 15;
+}

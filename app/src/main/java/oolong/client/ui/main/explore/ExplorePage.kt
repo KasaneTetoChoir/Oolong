@@ -114,12 +114,12 @@ fun ExplorePage() {
     ) { paddingValues ->
         LazyLoadHorizontalPager(
             state = pagerState,
-            key = { pages[it].id },
+            key = { pages.getOrNull(it)?.id ?: it },
             modifier = Modifier.fillMaxSize(),
             verticalAlignment = Alignment.Top,
             userScrollEnabled = true,
         ) {
-            pages[it].content(paddingValues)
+            pages.getOrNull(it)?.content?.invoke(paddingValues)
         }
     }
 }

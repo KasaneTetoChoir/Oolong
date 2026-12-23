@@ -1,0 +1,26 @@
+{
+  "zh": {
+    "改进": [
+      "性能与续航\n加快应用启动并降低后台耗电，首页、吧页、帖子与楼中楼滑动更流畅",
+      "液态玻璃\n优化导航栏、顶栏与标签栏的通透质感，滚动隐藏和点按响应更轻快",
+      "提升稳定性"
+    ],
+    "修复": [
+      "在平板或展开的折叠屏上，楼中楼弹窗左侧显示不全",
+      "在首页打开搜索后，搜索框背景透出下方的首页内容",
+      "吧页刷新时，标签数量变化可能导致应用崩溃"
+    ]
+  },
+  "en": {
+    "Improved": [
+      "Performance and battery\nFaster startup and lower background power use, with smoother scrolling across Home, forums, threads, and replies",
+      "Liquid Glass\nRefined the clarity of the navigation bar, top bar, and tab bars, with lighter scroll hiding and tap feedback",
+      "Better stability"
+    ],
+    "Fixed": [
+      "On tablets and unfolded foldables, the left edge of the reply sheet was clipped",
+      "Opening search from Home let the content behind the search bar show through its background",
+      "Refreshing a forum when its tabs changed could crash the app"
+    ]
+  }
+}

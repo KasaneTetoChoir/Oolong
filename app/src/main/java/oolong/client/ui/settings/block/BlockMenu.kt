@@ -11,7 +11,7 @@ import oolong.client.ui.designsystem.theme.Symbols
 
 /** The words of the block menu items, read where composition can. */
 @Immutable
-class BlockMenuLabels(
+data class BlockMenuLabels(
     val block: String,
     /** With the user's name for `%1$s`. */
     val user: String,

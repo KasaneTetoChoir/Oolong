@@ -50,6 +50,7 @@ class UserViewModelTest {
         threadStore = threadStore,
         history = history,
         updates = updates,
+        drafts = mockk { every { count } returns flowOf(0) },
     )
 
     private fun stored(id: Long, newPosts: Int) = StoredThread(

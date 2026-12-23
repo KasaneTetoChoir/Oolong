@@ -209,7 +209,7 @@ fun Slider(
             Modifier
                 .fillMaxWidth()
                 .height(KnobHeight + HeldGrowthHeight)
-                .hazeSource(glassState),
+                .then(if (glassAvailable && held > 0f) Modifier.hazeSource(glassState) else Modifier),
             contentAlignment = Alignment.CenterStart,
         ) {
             Box(
